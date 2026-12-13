@@ -3,18 +3,14 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
 import pandas as pd
 
+from src.clean import clean_phone, filter_sales_invoices, normalize_arabic
 from src.extract import DEFAULT_BACKUP_PATH, load_backup
-
-_ALEF_PATTERN = re.compile("[\u0623\u0625\u0622]")
-_WHITESPACE_PATTERN = re.compile(r"\s+")
-_NON_DIGIT_PATTERN = re.compile(r"\D")
 
 PLAN_TOTAL_STORES_CLAIMED = 27
 PLAN_INVOICE_START_CLAIMED = "2026-10-22"
@@ -32,42 +28,6 @@ _RELATIONSHIP_SPECS: list[tuple[str, str, str, str]] = [
     ("ledger", "partyId", "suppliers", "id"),
     ("returns", "invoiceId", "invoices", "id"),
 ]
-
-
-def normalize_arabic(text: object) -> str:
-    """Normalize Arabic text for consistent name matching.
-
-    Strips outer whitespace, collapses internal whitespace runs to a single
-    space, maps alef variants (أ/إ/آ) to plain alef (ا), taa marbuta (ة) to
-    haa (ه), and alef maqsura (ى) to yaa (ي).
-    """
-    if text is None or (isinstance(text, float) and np.isnan(text)):
-        return ""
-    value = _WHITESPACE_PATTERN.sub(" ", str(text).strip())
-    if not value:
-        return ""
-    value = _ALEF_PATTERN.sub("\u0627", value)
-    value = value.replace("\u0629", "\u0647")
-    value = value.replace("\u0649", "\u064a")
-    return value
-
-
-def clean_phone(phone: object) -> str:
-    """Extract digits and keep only valid 11-digit Egyptian mobile numbers starting with '01'."""
-    if phone is None or (isinstance(phone, float) and np.isnan(phone)):
-        return ""
-    digits = _NON_DIGIT_PATTERN.sub("", str(phone))
-    if len(digits) == 11 and digits.startswith("01"):
-        return digits
-    return ""
-
-
-def filter_sales_invoices(invoices: pd.DataFrame) -> pd.DataFrame:
-    """Return non-cancelled customer sales invoices (`accountPartyType == 'customer'`)."""
-    if invoices.empty:
-        return invoices.copy()
-    mask = (invoices["accountPartyType"] == "customer") & (invoices["status"] != "cancelled")
-    return invoices.loc[mask].copy()
 
 
 def _is_missing_cell(value: object) -> bool:

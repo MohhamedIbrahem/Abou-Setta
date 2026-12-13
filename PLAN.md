@@ -107,24 +107,24 @@ abosetta_project/
 ---
 
 ### Phase 2 — Data Cleaning & Quality Rules (صفحة 03)
-- [ ] T2.1 تحويل كل التواريخ لـ datetime واختيار `invoiceDate` كتاريخ البيع الرسمي
-- [ ] T2.2 **Document Classification (الأهم)**: تقسيم `invoices` بـ `accountPartyType` لـ 3 جداول منفصلة:
+- [x] T2.1 تحويل كل التواريخ لـ datetime واختيار `invoiceDate` كتاريخ البيع الرسمي
+- [x] T2.2 **Document Classification (الأهم)**: تقسيم `invoices` بـ `accountPartyType` لـ 3 جداول منفصلة:
       `sales_invoices` (customer) و `importer_invoices` و `supplier_invoices`، واستبعاد الـ `cancelled`.
       الدالة `filter_sales_invoices` موجودة خلاص في `src/audit.py` → تنتقل لـ `clean.py`.
-- [ ] T2.3 **Standardized Names**: تنضيف الأسماء العربي (مسافات زيادة، أ/إ/آ → ا، ة/ه، ى/ي) للعملاء والمنتجات والموردين
+- [x] T2.3 **Standardized Names**: تنضيف الأسماء العربي (مسافات زيادة، أ/إ/آ → ا، ة/ه، ى/ي) للعملاء والمنتجات والموردين
       — الدوال `normalize_arabic` و `clean_phone` موجودة في `src/audit.py` → تنتقل لـ `clean.py`.
 - [x] ~~T2.4 **Duplicates Removal**~~ — **التاسك دي مش محتاجة شغل**: الـ audit أثبت **صفر duplicates**
       في العملاء والموردين والمنتجات (بالاسم المنظّم، التليفون، والـ SKU). نسيب الـ check كـ guard في
       الـ tests بس، ومنكتبش منطق حذف.
-- [ ] T2.5 تنضيف أرقام التليفون (أرقام بس، 11 رقم، يبدأ بـ 01).
+- [x] T2.5 تنضيف أرقام التليفون (أرقام بس، 11 رقم، يبدأ بـ 01).
       ⚠️ ملاحظة: `clean_phone` الحالية بترجّع `""` لأي رقم غلط، فالأرقام الغلط بتختفي من فحص التكرار —
       لو عايزين نكشف عميلين بنفس الرقم الغلط لازم نحتفظ بالأرقام الأصلية جانب الأرقام المنضفة.
-- [ ] T2.6 **Validated Transactions**: `subtotal - discount + shippingCost == total` (صحيحة 404/404).
+- [x] T2.6 **Validated Transactions**: `subtotal - discount + shippingCost == total` (صحيحة 404/404).
       أما `sum(items.lineTotal) == subtotal` فبتفشل في 24 فاتورة كلها `amountOnly = True` بـ `items` فاضية
       → القاعدة: **نطبّق الفحص ده بس على الفواتير اللي `amountOnly != True`**، والباقي نعلّمه `amount_only`
       ونعتمد على `subtotal` مباشرة.
-- [ ] T2.7 Flatten لـ `invoice.items` → جدول `invoice_items` و`invoice.payments` → `payments`
-- [ ] T2.8 Data Quality score (% صفوف سليمة) قبل وبعد
+- [x] T2.7 Flatten لـ `invoice.items` → جدول `invoice_items` و`invoice.payments` → `payments`
+- [x] T2.8 Data Quality score (% صفوف سليمة) قبل وبعد
 
 **Deliverable:** `src/clean.py` + `data/processed/*.csv` + قسم "Before/After" في الريبورت
 
