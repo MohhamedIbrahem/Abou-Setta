@@ -10,7 +10,9 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 
 # Notebooks (exploration and charts during the audit)
-jupyter>=1.0
+jupyter>=1.1
+ipykernel>=6.29
+notebook>=7.2
 plotly>=5.20
 
 # Testing (httpx is required by FastAPI's TestClient)
