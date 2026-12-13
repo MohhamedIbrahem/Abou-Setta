@@ -29,3 +29,78 @@ The audit changed the plan in three material ways, so read it before touching Ph
 - Gross Profit is not computable — every line item has `costPrice = 0` and there is no item-to-product
   join, so the KPI was replaced with Revenue − Expenses.
 - Sales-rep analytics were dropped: `salesId` is empty on 399 of 404 invoices.
+
+## Warehouse schema
+
+```mermaid
+erDiagram
+    Dim_Date ||--o{ Fact_Sales : date_key
+    Dim_Product ||--o{ Fact_Sales : product_key
+    Dim_Customer ||--o{ Fact_Sales : customer_key
+    Dim_Store ||--o{ Fact_Sales : store_key
+    Dim_Date ||--o{ Fact_Purchases : date_key
+    Dim_Product ||--o{ Fact_Purchases : product_key
+    Dim_Supplier ||--o{ Fact_Purchases : supplier_key
+
+    Dim_Date {
+        int date_key PK
+        text date
+        int day
+        int week
+        int month
+        int quarter
+        int year
+        text weekday
+    }
+
+    Dim_Product {
+        text product_key PK
+        text product_name
+        text source
+        text sku
+        real cost_price
+        real sale_price
+        int catalog_match
+    }
+
+    Dim_Customer {
+        text customer_key PK
+        text customer_name
+        text phone
+        text branch
+    }
+
+    Dim_Store {
+        text store_key PK
+        text store_name
+        text address
+    }
+
+    Dim_Supplier {
+        text supplier_key PK
+        text supplier_name
+        text phone
+        text type
+    }
+
+    Fact_Sales {
+        text sales_key PK
+        int date_key FK
+        text product_key FK
+        text customer_key FK
+        text store_key FK
+        real quantity
+        real unit_price
+        real sales_amount
+    }
+
+    Fact_Purchases {
+        int date_key FK
+        text product_key FK
+        text supplier_key FK
+        real quantity
+        real unit_cost
+        real amount
+        text source
+    }
+```

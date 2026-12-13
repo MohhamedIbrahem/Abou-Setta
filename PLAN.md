@@ -46,6 +46,7 @@
 - مطابقة اسم الصنف بالاسم المنظّم مع `products` بتغطي **12.7% بس** من سطور البيع (72/566، و11 منتج من 181).
 - `segment` كله "عادي" (44/44) → الـ segmentation هنبنيها إحنا (RFM).
 - `branchId` فاضي في **3** عملاء من 44.
+- `branchId` فاضي في **27** فاتورة بيع من 171 (16%) بقيمة **106,000.00** = **40%** من الإيرادات → تحليلات الفروع لازم تعرض خانة `Unassigned` بدل ما توحي بتغطية كاملة.
 - `salesId` فاضي في **399** فاتورة من 404 → تحليل المندوبين مش ممكن.
 - **مفيش duplicates خالص**: لا في العملاء ولا الموردين ولا المنتجات (بالاسم أو التليفون أو الـ SKU).
 - **24** فاتورة `sum(items.lineTotal) != subtotal` — كلها فواتير `amountOnly = True` بـ `items` فاضية.
@@ -131,11 +132,11 @@ abosetta_project/
 ---
 
 ### Phase 3 — ETL Pipeline & Automation (صفحة 04)
-- [ ] T3.1 `extract.py`: قراءة الـ JSON وإرجاع dict من DataFrames
-- [ ] T3.2 `transform`: استدعاء قواعد Phase 2
-- [ ] T3.3 `load`: حفظ في SQLite (`data/processed/abosetta.db`) + CSV
-- [ ] T3.4 `pipeline.py`: أمر واحد `python -m src.pipeline` يعمل كله، مع logging لعدد الصفوف في كل خطوة
-- [ ] T3.5 (اختياري) تشغيل الـ pipeline على أي backup جديد بإسم مختلف (argument)
+- [x] T3.1 `extract.py`: قراءة الـ JSON وإرجاع dict من DataFrames
+- [x] T3.2 `transform`: استدعاء قواعد Phase 2
+- [x] T3.3 `load`: حفظ في SQLite (`data/processed/abosetta.db`) + CSV
+- [x] T3.4 `pipeline.py`: أمر واحد `python -m src.pipeline` يعمل كله، مع logging لعدد الصفوف في كل خطوة
+- [x] T3.5 (اختياري) تشغيل الـ pipeline على أي backup جديد بإسم مختلف (argument)
 
 **Deliverable:** pipeline شغال end-to-end في < دقيقة
 
@@ -160,12 +161,12 @@ Star schema بسيط في SQLite:
 - **Dim_Store**: `store_key, store_name, address`
 - **Dim_Supplier** · ~~**Dim_SalesRep**~~ (اتشالت — مفيش داتا)
 
-- [ ] T4.1 تصميم الـ schema (رسمة ER في الـ README أو mermaid)
-- [ ] T4.2 بناء الـ dims والـ facts من الـ processed data
-- [ ] T4.3 **كل** الأصناف يدوية → `product_key = "MANUAL-<normalized name>"` لكل السطور،
+- [x] T4.1 تصميم الـ schema (رسمة ER في الـ README أو mermaid)
+- [x] T4.2 بناء الـ dims والـ facts من الـ processed data
+- [x] T4.3 **كل** الأصناف يدوية → `product_key = "MANUAL-<normalized name>"` لكل السطور،
       مع عمود `source` يوضّح إذا الاسم طابق الكتالوج ولا لأ
-- [ ] T4.4 SQL views جاهزة للـ API (sales_daily, sales_by_branch, ...)
-- [ ] T4.5 **Reconciliation test**: مجموع `Fact_Sales.sales_amount` = مجموع `total` للـ 171 فاتورة بيع
+- [x] T4.4 SQL views جاهزة للـ API (sales_daily, sales_by_branch, ...)
+- [x] T4.5 **Reconciliation test**: مجموع `Fact_Sales.sales_amount` = مجموع `total` للـ 171 فاتورة بيع
       (± الخصم 4,074) = **266,482.00**. أي رقم قريب من 1,463,000 معناه إن الفلتر غلط.
 
 **Deliverable:** `src/model.py` + جداول في `abosetta.db`
@@ -190,6 +191,7 @@ KPIs: **Revenue, Orders, AOV, Return Rate, Net After Expenses**.
   - `GET /kpis/summary` → revenue, orders, aov, return_rate, net_after_expenses
   - `GET /sales/trend?freq=day|week`
   - `GET /sales/by-branch`
+    > ⚠️ لازم يعرض خانة `Unassigned` (27 فاتورة / 106,000.00 = 40% من المبيعات) وميوحيش بتغطية كاملة للفروع.
   - `GET /sales/top-products?limit=10` — بالاسم المنظّم (`MANUAL-*`)، مع عمود يوضّح
     إذا الاسم مطابق للكتالوج؛ الـ response يحتوي تحذير إن التغطية بالكتالوج 12.7% بس
   - ~~`GET /sales/top-reps`~~ ❌ **اتشال** — `salesId` فاضي في 399/404، الـ endpoint هترجع
