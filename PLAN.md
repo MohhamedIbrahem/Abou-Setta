@@ -81,11 +81,11 @@ abosetta_project/
 ---
 
 ### Phase 1 — Business Understanding & Data Audit (صفحة 02)
-- [ ] T1.1 **Source Mapping**: جدول لكل store (الأعمدة، النوع، العلاقات بين الـ IDs)
-- [ ] T1.2 **Data Availability**: عدد الصفوف، الفترة الزمنية، نسبة الـ nulls لكل عمود
-- [ ] T1.3 **Data Quality checks**: duplicates، قيم سالبة، IDs مش موجودة (orphans)، أسعار = 0
-- [ ] T1.4 **Pain Points**: قايمة بالمشاكل اللي لقيناها وتأثيرها على التحليل
-- [ ] T1.5 **Requirement Gathering**: قايمة الأسئلة اللي البيزنس عايز يجاوب عليها (KPIs المطلوبة)
+- [x] T1.1 **Source Mapping**: جدول لكل store (الأعمدة، النوع، العلاقات بين الـ IDs)
+- [x] T1.2 **Data Availability**: عدد الصفوف، الفترة الزمنية، نسبة الـ nulls لكل عمود
+- [x] T1.3 **Data Quality checks**: duplicates، قيم سالبة، IDs مش موجودة (orphans)، أسعار = 0
+- [x] T1.4 **Pain Points**: قايمة بالمشاكل اللي لقيناها وتأثيرها على التحليل
+- [x] T1.5 **Requirement Gathering**: قايمة الأسئلة اللي البيزنس عايز يجاوب عليها (KPIs المطلوبة)
 
 **Deliverable:** `notebooks/01_data_audit.ipynb` + `reports/data_audit.md`
 
