@@ -9,9 +9,13 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from src.analytics.kpis import BranchNotFoundError
+from src.analytics.rfm import CustomerNotFoundError
+from src.analytics.suppliers import SupplierNotFoundError
 from src.api.db import get_db_path, open_readonly_connection
+from src.api.routers.customers import router as customers_router
 from src.api.routers.kpis import router as kpis_router
 from src.api.routers.sales import router as sales_router
+from src.api.routers.suppliers import router as suppliers_router
 from src.api.schemas import HealthResponse
 
 app = FastAPI(
@@ -23,6 +27,16 @@ app = FastAPI(
 
 @app.exception_handler(BranchNotFoundError)
 def handle_branch_not_found(_request: Request, exc: BranchNotFoundError) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@app.exception_handler(CustomerNotFoundError)
+def handle_customer_not_found(_request: Request, exc: CustomerNotFoundError) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@app.exception_handler(SupplierNotFoundError)
+def handle_supplier_not_found(_request: Request, exc: SupplierNotFoundError) -> JSONResponse:
     return JSONResponse(status_code=404, content={"detail": str(exc)})
 
 
@@ -67,3 +81,5 @@ def health(db_path: Path = Depends(get_db_path)) -> dict[str, Any]:
 
 app.include_router(kpis_router)
 app.include_router(sales_router)
+app.include_router(customers_router)
+app.include_router(suppliers_router)

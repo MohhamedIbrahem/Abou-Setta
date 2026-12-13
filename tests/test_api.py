@@ -11,10 +11,16 @@ from src.analytics.kpis import get_kpi_summary
 from src.api.db import DEFAULT_DB_PATH, get_db_path, open_readonly_connection
 from src.api.main import app
 from src.api.schemas import (
+    CustomerDetailResponse,
+    CustomerSegmentsResponse,
     HealthResponse,
     KPISummaryResponse,
+    PurchaseTrendResponse,
     SalesByBranchResponse,
     SalesTrendResponse,
+    SupplierDetailResponse,
+    SupplierRankingResponse,
+    TopCustomersResponse,
     TopProductsResponse,
 )
 
@@ -129,3 +135,71 @@ def test_error_responses_for_unknown_branch_malformed_date_and_reversed_range(pa
 
     reversed_range = client.get(path, params={"start_date": "2026-12-01", "end_date": "2026-11-01"})
     assert reversed_range.status_code == 422
+
+
+# ---------------------------------------------------------------- Phase 6 / 7 endpoints
+
+
+def test_customer_segments_endpoint() -> None:
+    resp = client.get("/customers/segments")
+    assert resp.status_code == 200
+    parsed = CustomerSegmentsResponse.model_validate(resp.json())
+    assert parsed.customers_with_sales == 43
+    assert {s.segment: s.customers for s in parsed.segments}["At Risk"] == 0
+    assert parsed.recency_note is not None
+
+
+def test_customer_top_endpoint() -> None:
+    resp = client.get("/customers/top", params={"limit": 5})
+    assert resp.status_code == 200
+    parsed = TopCustomersResponse.model_validate(resp.json())
+    assert len(parsed.customers) == 5
+    assert parsed.top_customer_share_pct == pytest.approx(59.9, abs=0.05)
+    assert client.get("/customers/top", params={"limit": 0}).status_code == 422
+
+
+def test_customer_detail_endpoint_and_404() -> None:
+    resp = client.get("/customers/CUS-1793648978153-3cigh")
+    assert resp.status_code == 200
+    parsed = CustomerDetailResponse.model_validate(resp.json())
+    assert parsed.frequency == 52
+    assert parsed.account_balance is None
+    assert client.get("/customers/CUS-DOES-NOT-EXIST").status_code == 404
+
+
+def test_supplier_ranking_endpoint() -> None:
+    resp = client.get("/suppliers/ranking")
+    assert resp.status_code == 200
+    parsed = SupplierRankingResponse.model_validate(resp.json())
+    assert parsed.vendors_with_transactions == 60
+    assert len(parsed.vendors) == 60
+
+
+def test_supplier_purchase_trend_endpoint() -> None:
+    resp = client.get("/suppliers/purchase-trend")
+    assert resp.status_code == 200
+    parsed = PurchaseTrendResponse.model_validate(resp.json())
+    assert parsed.total_combined_amount == pytest.approx(2272376.05, abs=0.01)
+    assert client.get("/suppliers/purchase-trend", params={"supplier_id": "SUP-NOPE"}).status_code == 404
+
+
+def test_supplier_detail_endpoint_and_404() -> None:
+    top_id = client.get("/suppliers/ranking").json()["vendors"][0]["supplier_id"]
+    resp = client.get(f"/suppliers/{top_id}")
+    assert resp.status_code == 200
+    parsed = SupplierDetailResponse.model_validate(resp.json())
+    assert parsed.supplier_id == top_id
+    assert parsed.data_entry_lag is not None
+    assert client.get("/suppliers/SUP-DOES-NOT-EXIST").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/customers/segments", "/customers/top", "/suppliers/ranking", "/suppliers/purchase-trend"],
+)
+def test_phase67_endpoints_return_503_without_database(path: str, tmp_path: Path) -> None:
+    app.dependency_overrides[get_db_path] = lambda: tmp_path / "missing.db"
+    try:
+        assert client.get(path).status_code == 503
+    finally:
+        app.dependency_overrides.clear()

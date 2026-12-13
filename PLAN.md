@@ -89,7 +89,7 @@ abosetta_project/
 
 ### Phase 0 — Setup
 - [x] T0.1 إنشاء الريبو + `.gitignore` + `requirements.txt` + `PLAN.md`
-- [ ] T0.2 عمل virtual env وتسطيب المكتبات
+- [x] T0.2 عمل virtual env وتسطيب المكتبات
 - [x] T0.3 نقل الـ JSON لـ `data/raw/abosetta_backup.json` والـ PDF لـ `docs/`
 
 **Done when:** `pip install -r requirements.txt` يشتغل و`pytest` يرن (حتى لو مفيش tests).
@@ -204,20 +204,20 @@ KPIs: **Revenue, Orders, AOV, Return Rate, Net After Expenses**.
 ---
 
 ### Phase 6 — Customer Segmentation & Behavior (صفحة 07)
-- [ ] T6.1 حساب **RFM** لكل عميل (Recency, Frequency, Monetary)
-- [ ] T6.2 تقسيم لـ segments بقواعد بسيطة (Champions / Loyal / Potential / At Risk / New) — وKMeans كتجربة إضافية لو حبينا
-- [ ] T6.3 Top customers + repeat purchase rate + متوسط عدد المشتريات للعميل
-- [ ] T6.4 Endpoints: `GET /customers/segments` (عدد ونسبة كل segment)، `GET /customers/top?limit=10`، `GET /customers/{customer_id}` (RFM + تاريخ الشراء)
+- [x] T6.1 حساب **RFM** لكل عميل (Recency, Frequency, Monetary)
+- [x] T6.2 تقسيم لـ segments بقواعد بسيطة (Champions / Loyal / Potential / At Risk / New) — وKMeans كتجربة إضافية لو حبينا
+- [x] T6.3 Top customers + repeat purchase rate + متوسط عدد المشتريات للعميل
+- [x] T6.4 Endpoints: `GET /customers/segments` (عدد ونسبة كل segment)، `GET /customers/top?limit=10`، `GET /customers/{customer_id}` (RFM + تاريخ الشراء)
 
 **Deliverable:** `src/analytics/rfm.py` + `routers/customers.py`
 
 ---
 
 ### Phase 7 — Supplier & Importer Performance (صفحة 08)
-- [ ] T7.1 Purchase trends (مشتريات بالأسبوع/المورد)
-- [ ] T7.2 Vendor ranking (حجم المشتريات، عدد الفواتير، الرصيد المستحق من الـ ledger)
-- [ ] T7.3 Lead time: **مش متاح مباشرة** — نستخدم الفرق بين `invoiceDate` و`createdAt` كـ proxy ونوضح القيد
-- [ ] T7.4 Endpoints: `GET /suppliers/ranking`، `GET /suppliers/purchase-trend`، `GET /suppliers/{supplier_id}`
+- [x] T7.1 Purchase trends (مشتريات بالأسبوع/المورد)
+- [x] T7.2 Vendor ranking (حجم المشتريات، عدد الفواتير، الرصيد المستحق من الـ ledger)
+- [x] T7.3 Lead time: **مش متاح مباشرة** — نستخدم الفرق بين `invoiceDate` و`createdAt` كـ proxy ونوضح القيد
+- [x] T7.4 Endpoints: `GET /suppliers/ranking`، `GET /suppliers/purchase-trend`، `GET /suppliers/{supplier_id}`
 
 **Deliverable:** `src/analytics/suppliers.py` + `routers/suppliers.py`
 
