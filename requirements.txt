@@ -5,12 +5,14 @@ numpy>=1.26
 # Analytics / ML (RFM clustering, simple forecasting, anomaly detection)
 scikit-learn>=1.4
 
-# Visualization & dashboard
-plotly>=5.20
-streamlit>=1.35
+# API
+fastapi>=0.115
+uvicorn[standard]>=0.30
 
-# Notebooks
+# Notebooks (exploration and charts during the audit)
 jupyter>=1.0
+plotly>=5.20
 
-# Testing
+# Testing (httpx is required by FastAPI's TestClient)
 pytest>=8.0
+httpx>=0.27

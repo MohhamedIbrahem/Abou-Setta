@@ -1,7 +1,8 @@
 # AboSetta — Month 1 Final Tasks: Implementation Plan
 
 > مشروع تدريبي: نشتغل على الـ JSON backup بتاع أبو ستة ونطلع المطلوب في الـ PDF (10 صفحات) بأبسط شكل.
-> القاعدة: **Python + pandas + SQLite + Streamlit**، من غير over-engineering.
+> القاعدة: **Python + pandas + SQLite + FastAPI**، من غير over-engineering.
+> الـ analytics كلها بتتعرض كـ REST API (JSON)، والـ Swagger UI (`/docs`) هو طريقة الاستعراض والتجربة.
 
 ---
 
@@ -51,8 +52,12 @@ abosetta_project/
 │   ├── clean.py        # قواعد التنضيف والجودة
 │   ├── model.py        # بناء Star Schema
 │   ├── pipeline.py     # تشغيل ETL كامل بأمر واحد
-│   └── analytics/      # kpis.py, rfm.py, suppliers.py, forecast.py, alerts.py
-├── dashboard/app.py    # Streamlit
+│   ├── analytics/      # kpis.py, rfm.py, suppliers.py, forecast.py, alerts.py
+│   └── api/
+│       ├── main.py     # FastAPI app
+│       ├── db.py       # اتصال SQLite
+│       ├── schemas.py  # Pydantic response models
+│       └── routers/    # kpis.py, customers.py, suppliers.py, forecast.py, alerts.py
 ├── tests/              # pytest
 ├── reports/            # Data audit report، Executive summary
 ├── PLAN.md
@@ -125,21 +130,27 @@ Star schema بسيط في SQLite:
 - [ ] T4.1 تصميم الـ schema (رسمة ER في الـ README أو mermaid)
 - [ ] T4.2 بناء الـ dims والـ facts من الـ processed data
 - [ ] T4.3 معالجة الأصناف اليدوية (بدون productId) → product_key = "MANUAL-<normalized name>"
-- [ ] T4.4 SQL views جاهزة للـ dashboard (sales_daily, sales_by_branch, ...)
+- [ ] T4.4 SQL views جاهزة للـ API (sales_daily, sales_by_branch, ...)
 
 **Deliverable:** `src/model.py` + جداول في `abosetta.db`
 
 ---
 
-### Phase 5 — KPI Dashboard & BI Reporting (صفحة 06)
+### Phase 5 — FastAPI Setup + KPI & BI Reporting API (صفحة 06)
 KPIs: **Revenue, Orders, AOV, Gross Profit, Return Rate**, (Conversion مش متاحة في الداتا → نذكرها كـ gap).
 
-- [ ] T5.1 `kpis.py`: دوال حساب الـ KPIs مع فلتر تاريخ/فرع
-- [ ] T5.2 Streamlit page: KPI cards + Sales trend (يومي/أسبوعي) + Sales by branch + Top products + Top sales reps
-- [ ] T5.3 Week-over-Week growth
-- [ ] T5.4 Executive summary (نص قصير بالأرقام)
+- [ ] T5.1 هيكل الـ API: `src/api/main.py` + اتصال SQLite (`db.py`) + `GET /health`
+- [ ] T5.2 `kpis.py`: دوال حساب الـ KPIs مع فلتر تاريخ/فرع
+- [ ] T5.3 Endpoints (كلها بتقبل `start_date`, `end_date`, `branch_id` كـ query params):
+  - `GET /kpis/summary` → revenue, orders, aov, gross_profit, return_rate
+  - `GET /sales/trend?freq=day|week`
+  - `GET /sales/by-branch`
+  - `GET /sales/top-products?limit=10`
+  - `GET /sales/top-reps`
+- [ ] T5.4 Week-over-Week growth جوه `/kpis/summary`
+- [ ] T5.5 Pydantic response models لكل endpoint (`schemas.py`)
 
-**Deliverable:** `streamlit run dashboard/app.py`
+**Deliverable:** `uvicorn src.api.main:app --reload` → كل الـ endpoints شغالة من `/docs`
 
 ---
 
@@ -147,9 +158,9 @@ KPIs: **Revenue, Orders, AOV, Gross Profit, Return Rate**, (Conversion مش مت
 - [ ] T6.1 حساب **RFM** لكل عميل (Recency, Frequency, Monetary)
 - [ ] T6.2 تقسيم لـ segments بقواعد بسيطة (Champions / Loyal / Potential / At Risk / New) — وKMeans كتجربة إضافية لو حبينا
 - [ ] T6.3 Top customers + repeat purchase rate + متوسط عدد المشتريات للعميل
-- [ ] T6.4 صفحة Customers في الـ dashboard
+- [ ] T6.4 Endpoints: `GET /customers/segments` (عدد ونسبة كل segment)، `GET /customers/top?limit=10`، `GET /customers/{customer_id}` (RFM + تاريخ الشراء)
 
-**Deliverable:** `src/analytics/rfm.py` + صفحة dashboard
+**Deliverable:** `src/analytics/rfm.py` + `routers/customers.py`
 
 ---
 
@@ -157,9 +168,9 @@ KPIs: **Revenue, Orders, AOV, Gross Profit, Return Rate**, (Conversion مش مت
 - [ ] T7.1 Purchase trends (مشتريات بالأسبوع/المورد)
 - [ ] T7.2 Vendor ranking (حجم المشتريات، عدد الفواتير، الرصيد المستحق من الـ ledger)
 - [ ] T7.3 Lead time: **مش متاح مباشرة** — نستخدم الفرق بين `invoiceDate` و`createdAt` كـ proxy ونوضح القيد
-- [ ] T7.4 صفحة Suppliers في الـ dashboard
+- [ ] T7.4 Endpoints: `GET /suppliers/ranking`، `GET /suppliers/purchase-trend`، `GET /suppliers/{supplier_id}`
 
-**Deliverable:** `src/analytics/suppliers.py` + صفحة dashboard
+**Deliverable:** `src/analytics/suppliers.py` + `routers/suppliers.py`
 
 ---
 
@@ -170,8 +181,9 @@ KPIs: **Revenue, Orders, AOV, Gross Profit, Return Rate**, (Conversion مش مت
 - [ ] T8.3 Seasonality: نمط أيام الأسبوع (أنهي يوم أعلى مبيعات)
 - [ ] T8.4 Restock planning: لكل منتج = متوسط البيع اليومي × أيام التغطية مقارنة بالرصيد الحالي (`inventoryBalances`) → قايمة "محتاج يتطلب"
 - [ ] T8.5 تقييم بسيط للموديل (MAE على آخر أسبوع)
+- [ ] T8.6 Endpoints: `GET /forecast/sales?days=14`، `GET /forecast/weekday-pattern`، `GET /inventory/restock`
 
-**Deliverable:** `src/analytics/forecast.py` + صفحة Forecast
+**Deliverable:** `src/analytics/forecast.py` + `routers/forecast.py`
 
 ---
 
@@ -179,9 +191,10 @@ KPIs: **Revenue, Orders, AOV, Gross Profit, Return Rate**, (Conversion مش مت
 - [ ] T9.1 Anomaly detection: أيام مبيعات شاذة (z-score > 2)، فواتير خصمها كبير، أسعار بيع أقل من التكلفة
 - [ ] T9.2 Smart alerts: منتجات قربت تخلص، عملاء At Risk، موردين رصيدهم كبير
 - [ ] T9.3 Recommendations: 5–7 توصيات مكتوبة مبنية على الأرقام
-- [ ] T9.4 `reports/month1_executive_summary.md` + Month 2 roadmap
+- [ ] T9.4 Endpoints: `GET /alerts` (فلتر بـ `type`/`severity`)، `GET /recommendations`
+- [ ] T9.5 `reports/month1_executive_summary.md` + Month 2 roadmap
 
-**Deliverable:** صفحة Alerts في الـ dashboard + الريبورت النهائي
+**Deliverable:** `routers/alerts.py` + الريبورت النهائي
 
 ---
 
@@ -199,6 +212,7 @@ Tests صغيرة وعملية — على fixtures صغيرة مكتوبة بال
 | `tests/test_rfm.py` | عميل اشترى امبارح كتير → Champion، عميل مشتراش من زمان → At Risk |
 | `tests/test_forecast.py` | الـ forecast بيرجع عدد الأيام المطلوب، قيم مش سالبة |
 | `tests/test_pipeline.py` | smoke test: الـ pipeline كله يشتغل على الـ backup ويطلع `abosetta.db` فيه الجداول |
+| `tests/test_api.py` | بـ FastAPI `TestClient`: كل endpoint بيرجع 200 وشكل الـ JSON مطابق للـ schema، فلتر `branch_id` غلط → 404، تاريخ غلط → 422، `/kpis/summary` أرقامه = نتيجة `kpis.py` |
 
 **Reconciliation test مهم:** مجموع `sales_amount` في Fact_Sales = مجموع `total` للفواتير غير الملغية (± الشحن/الخصم).
 
@@ -221,5 +235,6 @@ Tests صغيرة وعملية — على fixtures صغيرة مكتوبة بال
 
 ## 6. Out of scope (عشان ما نكبرش المشروع)
 - مفيش cloud / data lake / Airflow — الـ "automation" = سكريبت pipeline واحد.
-- مفيش Power BI إجباري — Streamlit كفاية (ممكن تصدير CSV لو حبيت تجرب Power BI).
+- مفيش frontend — الـ API + Swagger UI كفاية (أي frontend أو Power BI ممكن يستهلك الـ API بعدين).
+- مفيش authentication ولا Docker ولا deployment — الـ API بيشتغل local بس.
 - مفيش deep learning — الـ "AI" هنا = قواعد إحصائية بسيطة + clustering.

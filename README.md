@@ -1,6 +1,6 @@
 # AboSetta — Data, BI & AI (Month 1 Training Project)
 
-Training project: turn the AboSetta retail backup (JSON) into clean data, a small star-schema warehouse, a KPI dashboard, customer/supplier analytics, a simple forecast and alerts.
+Training project: turn the AboSetta retail backup (JSON) into clean data, a small star-schema warehouse (SQLite), and a FastAPI service exposing KPIs, customer/supplier analytics, a simple forecast and alerts.
 
 - Tasks brief: `docs/HVIA_AboSetta_Month1_Final_Tasks.pdf`
 - Raw data: `data/raw/abosetta_backup.json` (fictional names)
