@@ -38,3 +38,6 @@ Thumbs.db
 # Raw data and task brief (kept local, not pushed)
 data/raw/
 docs/*.pdf
+
+# Claude Code project instructions (local only)
+CLAUDE.md
