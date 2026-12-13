@@ -130,12 +130,20 @@ def test_build_star_schema_hand_built_fixture_handles_amount_only_and_columns() 
 
     fact_sales = tables["Fact_Sales"]
     assert len(fact_sales) == 2
+    assert set(fact_sales["invoice_key"]) == {"INV-1", "INV-2"}
     ao_row = fact_sales.loc[fact_sales["product_key"] == AMOUNT_ONLY_KEY].iloc[0]
     assert pd.isna(ao_row["quantity"])
     assert pd.isna(ao_row["unit_price"])
     assert float(ao_row["sales_amount"]) == 200.0
     assert ao_row["store_key"] == UNKNOWN_STORE_KEY
     assert UNKNOWN_STORE_KEY in set(tables["Dim_Store"]["store_key"])
+
+    fact_inv = tables["Fact_Sales_Invoice"]
+    assert len(fact_inv) == 2
+    assert float(fact_inv["total"].sum()) == 290.0
+    assert float(fact_inv["subtotal"].sum()) == 300.0
+    assert float(fact_inv["discount"].sum()) == 10.0
+    assert int(fact_inv["amount_only"].sum()) == 1
 
     dim_product = tables["Dim_Product"]
     matched_manual = dim_product.loc[(dim_product["source"] == "manual") & (dim_product["catalog_match"])]
@@ -158,6 +166,7 @@ def test_real_backup_star_schema_targets_integrity_and_reconciliation() -> None:
     dim_store = tables["Dim_Store"]
     dim_supplier = tables["Dim_Supplier"]
     fact_sales = tables["Fact_Sales"]
+    fact_sales_invoice = tables["Fact_Sales_Invoice"]
     fact_purchases = tables["Fact_Purchases"]
 
     # Verified row counts
@@ -181,6 +190,7 @@ def test_real_backup_star_schema_targets_integrity_and_reconciliation() -> None:
     assert int((fact_sales["product_key"] != AMOUNT_ONLY_KEY).sum()) == 566
     assert list(fact_sales.columns) == [
         "sales_key",
+        "invoice_key",
         "date_key",
         "product_key",
         "customer_key",
@@ -189,6 +199,35 @@ def test_real_backup_star_schema_targets_integrity_and_reconciliation() -> None:
         "unit_price",
         "sales_amount",
     ]
+
+    assert len(fact_sales_invoice) == 171
+    assert list(fact_sales_invoice.columns) == [
+        "invoice_key",
+        "invoice_number",
+        "date_key",
+        "customer_key",
+        "store_key",
+        "subtotal",
+        "discount",
+        "shipping_cost",
+        "total",
+        "line_count",
+        "amount_only",
+    ]
+    assert fact_sales_invoice["invoice_key"].is_unique
+    assert fact_sales_invoice["date_key"].isin(dim_date["date_key"]).all()
+    assert fact_sales_invoice["customer_key"].isin(dim_customer["customer_key"]).all()
+    assert fact_sales_invoice["store_key"].isin(dim_store["store_key"]).all()
+    assert fact_sales["invoice_key"].isin(fact_sales_invoice["invoice_key"]).all()
+    assert float(fact_sales_invoice["total"].sum()) == pytest.approx(266482.00, abs=0.01)
+    assert float(fact_sales_invoice["subtotal"].sum()) == pytest.approx(270556.00, abs=0.01)
+    assert float(fact_sales_invoice["discount"].sum()) == pytest.approx(4074.00, abs=0.01)
+    assert float(fact_sales_invoice["shipping_cost"].sum()) == pytest.approx(0.00, abs=0.01)
+    assert int(fact_sales_invoice["amount_only"].sum()) == 24
+    assert int(fact_sales_invoice["line_count"].sum()) == 566
+    unknown_inv = fact_sales_invoice.loc[fact_sales_invoice["store_key"] == UNKNOWN_STORE_KEY]
+    assert len(unknown_inv) == 27
+    assert float(unknown_inv["total"].sum()) == pytest.approx(105895.00, abs=0.01)
 
     assert len(fact_purchases) == 1643
     purchase_counts = fact_purchases["source"].value_counts().to_dict()

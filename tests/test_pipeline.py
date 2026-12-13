@@ -74,4 +74,5 @@ def test_pipeline_cli_accepts_backup_and_db_args(tmp_path: Path) -> None:
     assert db_path.exists()
     counts = _row_counts(db_path, WAREHOUSE_TABLES)
     assert counts["Fact_Sales"] == 590
+    assert counts["Fact_Sales_Invoice"] == 171
     assert counts["Fact_Purchases"] == 1643

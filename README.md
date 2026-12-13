@@ -38,6 +38,10 @@ erDiagram
     Dim_Product ||--o{ Fact_Sales : product_key
     Dim_Customer ||--o{ Fact_Sales : customer_key
     Dim_Store ||--o{ Fact_Sales : store_key
+    Dim_Date ||--o{ Fact_Sales_Invoice : date_key
+    Dim_Customer ||--o{ Fact_Sales_Invoice : customer_key
+    Dim_Store ||--o{ Fact_Sales_Invoice : store_key
+    Fact_Sales_Invoice ||--o{ Fact_Sales : invoice_key
     Dim_Date ||--o{ Fact_Purchases : date_key
     Dim_Product ||--o{ Fact_Purchases : product_key
     Dim_Supplier ||--o{ Fact_Purchases : supplier_key
@@ -85,6 +89,7 @@ erDiagram
 
     Fact_Sales {
         text sales_key PK
+        text invoice_key FK
         int date_key FK
         text product_key FK
         text customer_key FK
@@ -92,6 +97,20 @@ erDiagram
         real quantity
         real unit_price
         real sales_amount
+    }
+
+    Fact_Sales_Invoice {
+        text invoice_key PK
+        text invoice_number
+        int date_key FK
+        text customer_key FK
+        text store_key FK
+        real subtotal
+        real discount
+        real shipping_cost
+        real total
+        int line_count
+        int amount_only
     }
 
     Fact_Purchases {
@@ -104,3 +123,14 @@ erDiagram
         text source
     }
 ```
+
+## Running the API
+
+Build the SQLite warehouse first, then start the FastAPI server and browse `/docs`:
+
+```powershell
+.venv\Scripts\python.exe -m src.pipeline
+.venv\Scripts\python.exe -m uvicorn src.api.main:app --reload
+```
+
+Available Phase 5 endpoints: `GET /health`, `GET /kpis/summary`, `GET /sales/trend`, `GET /sales/by-branch`, `GET /sales/top-products`.

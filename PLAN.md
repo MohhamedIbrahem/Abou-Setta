@@ -185,9 +185,9 @@ KPIs: **Revenue, Orders, AOV, Return Rate, Net After Expenses**.
 > - ❌ **Conversion Rate** مش متاحة (مفيش داتا زيارات) → gap.
 > - ⚠️ **Expenses** مالهاش تاريخ بيزنس، `createdAt` بس → الفلترة بالتاريخ عليها تقريبية.
 
-- [ ] T5.1 هيكل الـ API: `src/api/main.py` + اتصال SQLite (`db.py`) + `GET /health`
-- [ ] T5.2 `kpis.py`: دوال حساب الـ KPIs مع فلتر تاريخ/فرع
-- [ ] T5.3 Endpoints (كلها بتقبل `start_date`, `end_date`, `branch_id` كـ query params):
+- [x] T5.1 هيكل الـ API: `src/api/main.py` + اتصال SQLite (`db.py`) + `GET /health`
+- [x] T5.2 `kpis.py`: دوال حساب الـ KPIs مع فلتر تاريخ/فرع
+- [x] T5.3 Endpoints (كلها بتقبل `start_date`, `end_date`, `branch_id` كـ query params):
   - `GET /kpis/summary` → revenue, orders, aov, return_rate, net_after_expenses
   - `GET /sales/trend?freq=day|week`
   - `GET /sales/by-branch`
@@ -196,8 +196,8 @@ KPIs: **Revenue, Orders, AOV, Return Rate, Net After Expenses**.
     إذا الاسم مطابق للكتالوج؛ الـ response يحتوي تحذير إن التغطية بالكتالوج 12.7% بس
   - ~~`GET /sales/top-reps`~~ ❌ **اتشال** — `salesId` فاضي في 399/404، الـ endpoint هترجع
     داتا من 5 فواتير بس. بدالها نذكرها كـ gap في `/kpis/summary`.
-- [ ] T5.4 Week-over-Week growth جوه `/kpis/summary`
-- [ ] T5.5 Pydantic response models لكل endpoint (`schemas.py`)
+- [x] T5.4 Week-over-Week growth جوه `/kpis/summary`
+- [x] T5.5 Pydantic response models لكل endpoint (`schemas.py`)
 
 **Deliverable:** `uvicorn src.api.main:app --reload` → كل الـ endpoints شغالة من `/docs`
 

@@ -22,6 +22,7 @@ WAREHOUSE_TABLES: tuple[str, ...] = (
     "Dim_Store",
     "Dim_Supplier",
     "Fact_Sales",
+    "Fact_Sales_Invoice",
     "Fact_Purchases",
 )
 
@@ -282,6 +283,7 @@ def build_fact_sales(
     """Build Fact_Sales at invoice-line grain plus synthetic rows for amountOnly invoices."""
     columns = [
         "sales_key",
+        "invoice_key",
         "date_key",
         "product_key",
         "customer_key",
@@ -313,6 +315,7 @@ def build_fact_sales(
                 pd.DataFrame(
                     {
                         "sales_key": joined["invoice_id"].astype(str) + "#" + joined["_line_no"].astype(str),
+                        "invoice_key": joined["invoice_id"].astype(str),
                         "date_key": joined["_date_key"].astype(int),
                         "product_key": MANUAL_PREFIX + joined["name_clean"].map(normalize_arabic),
                         "customer_key": joined["customerId"].astype(str),
@@ -331,6 +334,7 @@ def build_fact_sales(
             pd.DataFrame(
                 {
                     "sales_key": amount_only_inv["id"].astype(str) + f"#{AMOUNT_ONLY_KEY}",
+                    "invoice_key": amount_only_inv["id"].astype(str),
                     "date_key": amount_only_inv["_date_key"].astype(int),
                     "product_key": AMOUNT_ONLY_KEY,
                     "customer_key": amount_only_inv["customerId"].astype(str),
@@ -346,6 +350,58 @@ def build_fact_sales(
     if not frames:
         return pd.DataFrame(columns=columns)
     return pd.concat(frames, ignore_index=True)
+
+
+def build_fact_sales_invoice(
+    sales_invoices: pd.DataFrame,
+    invoice_items: pd.DataFrame,
+) -> pd.DataFrame:
+    """Build Fact_Sales_Invoice at invoice grain from non-cancelled customer sales invoices."""
+    columns = [
+        "invoice_key",
+        "invoice_number",
+        "date_key",
+        "customer_key",
+        "store_key",
+        "subtotal",
+        "discount",
+        "shipping_cost",
+        "total",
+        "line_count",
+        "amount_only",
+    ]
+    if sales_invoices.empty:
+        return pd.DataFrame(columns=columns)
+
+    inv = sales_invoices.copy()
+    inv_ids = inv["id"].astype(str)
+    if not invoice_items.empty and "invoice_id" in invoice_items.columns:
+        counts = invoice_items.groupby(invoice_items["invoice_id"].astype(str)).size()
+        line_counts = inv_ids.map(counts).fillna(0).astype(int)
+    else:
+        line_counts = pd.Series(0, index=inv.index, dtype=int)
+
+    amount_only_series = inv.get("amountOnly", pd.Series(False, index=inv.index)).map(_is_explicit_true).astype(bool)
+    store_series = inv.get("branchId", pd.Series(None, index=inv.index)).map(
+        lambda val: _non_empty_str_or_none(val) or UNKNOWN_STORE_KEY
+    )
+
+    return pd.DataFrame(
+        {
+            "invoice_key": inv_ids,
+            "invoice_number": inv.get("number", pd.Series("", index=inv.index)).fillna("").astype(str),
+            "date_key": _to_date_key(inv["invoiceDate"]),
+            "customer_key": inv["customerId"].astype(str),
+            "store_key": store_series,
+            "subtotal": inv["subtotal"].map(_safe_float).astype(float),
+            "discount": inv["discount"].map(_safe_float).astype(float),
+            "shipping_cost": inv.get("shippingCost", pd.Series(0.0, index=inv.index)).map(_safe_float).astype(float),
+            "total": inv["total"].map(_safe_float).astype(float),
+            "line_count": line_counts,
+            "amount_only": amount_only_series,
+        },
+        columns=columns,
+    ).reset_index(drop=True)
 
 
 def build_fact_purchases(
@@ -438,6 +494,7 @@ def build_star_schema(
     dim_supplier = build_dim_supplier(suppliers)
     dim_product = build_dim_product(products, sales_invoices, importer_invoices, invoice_items)
     fact_sales = build_fact_sales(sales_invoices, invoice_items)
+    fact_sales_invoice = build_fact_sales_invoice(sales_invoices, invoice_items)
     fact_purchases = build_fact_purchases(supplier_purchases, importer_invoices, invoice_items)
 
     return {
@@ -447,6 +504,7 @@ def build_star_schema(
         "Dim_Store": dim_store,
         "Dim_Supplier": dim_supplier,
         "Fact_Sales": fact_sales,
+        "Fact_Sales_Invoice": fact_sales_invoice,
         "Fact_Purchases": fact_purchases,
     }
 
