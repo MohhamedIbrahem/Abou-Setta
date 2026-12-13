@@ -1,0 +1,16 @@
+# Data processing
+pandas>=2.2
+numpy>=1.26
+
+# Analytics / ML (RFM clustering, simple forecasting, anomaly detection)
+scikit-learn>=1.4
+
+# Visualization & dashboard
+plotly>=5.20
+streamlit>=1.35
+
+# Notebooks
+jupyter>=1.0
+
+# Testing
+pytest>=8.0
