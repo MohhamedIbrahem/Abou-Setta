@@ -11,17 +11,22 @@ from src.analytics.kpis import get_kpi_summary
 from src.api.db import DEFAULT_DB_PATH, get_db_path, open_readonly_connection
 from src.api.main import app
 from src.api.schemas import (
+    AlertsResponse,
     CustomerDetailResponse,
     CustomerSegmentsResponse,
     HealthResponse,
     KPISummaryResponse,
     PurchaseTrendResponse,
+    RecommendationsResponse,
+    RestockResponse,
     SalesByBranchResponse,
+    SalesForecastResponse,
     SalesTrendResponse,
     SupplierDetailResponse,
     SupplierRankingResponse,
     TopCustomersResponse,
     TopProductsResponse,
+    WeekdayPatternResponse,
 )
 
 client = TestClient(app)
@@ -198,6 +203,83 @@ def test_supplier_detail_endpoint_and_404() -> None:
     ["/customers/segments", "/customers/top", "/suppliers/ranking", "/suppliers/purchase-trend"],
 )
 def test_phase67_endpoints_return_503_without_database(path: str, tmp_path: Path) -> None:
+    app.dependency_overrides[get_db_path] = lambda: tmp_path / "missing.db"
+    try:
+        assert client.get(path).status_code == 503
+    finally:
+        app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------- Phase 8 / 9 endpoints
+
+
+def test_forecast_sales_endpoint() -> None:
+    resp = client.get("/forecast/sales", params={"days": 14})
+    assert resp.status_code == 200
+    parsed = SalesForecastResponse.model_validate(resp.json())
+    assert len(parsed.forecast) == 14
+    assert len(parsed.history) == 70
+    assert all(p.predicted_revenue >= 0 for p in parsed.forecast)
+    assert parsed.model_quality is not None and parsed.model_quality.reliable is False
+    assert parsed.model_quality.active_days == 26
+
+
+@pytest.mark.parametrize("days", [0, -3, 61, "abc"])
+def test_forecast_sales_rejects_bad_days(days: object) -> None:
+    assert client.get("/forecast/sales", params={"days": days}).status_code == 422
+
+
+def test_weekday_pattern_endpoint() -> None:
+    resp = client.get("/forecast/weekday-pattern")
+    assert resp.status_code == 200
+    parsed = WeekdayPatternResponse.model_validate(resp.json())
+    assert len(parsed.weekdays) == 7
+    assert parsed.highest_weekday == "Monday"
+
+
+def test_inventory_restock_endpoint() -> None:
+    resp = client.get("/inventory/restock")
+    assert resp.status_code == 200
+    parsed = RestockResponse.model_validate(resp.json())
+    assert parsed.cover_days == 14
+    assert parsed.products_with_demand_estimate == 11
+    assert parsed.low_stock_threshold_configured is False
+    assert client.get("/inventory/restock", params={"cover_days": 30}).json()["cover_days"] == 30
+
+
+@pytest.mark.parametrize("cover_days", [0, -1, 366, "x"])
+def test_inventory_restock_rejects_bad_cover_days(cover_days: object) -> None:
+    assert client.get("/inventory/restock", params={"cover_days": cover_days}).status_code == 422
+
+
+def test_alerts_endpoint_and_filters() -> None:
+    resp = client.get("/alerts")
+    assert resp.status_code == 200
+    parsed = AlertsResponse.model_validate(resp.json())
+    assert parsed.counts_by_type["sales_anomaly"] == 4
+    assert parsed.at_risk_customers.customers == []
+
+    filtered = AlertsResponse.model_validate(
+        client.get("/alerts", params={"type": "revenue_concentration", "severity": "high"}).json()
+    )
+    assert filtered.total_alerts == 1
+    assert client.get("/alerts", params={"type": "bogus"}).status_code == 422
+    assert client.get("/alerts", params={"severity": "critical"}).status_code == 422
+
+
+def test_recommendations_endpoint() -> None:
+    resp = client.get("/recommendations")
+    assert resp.status_code == 200
+    parsed = RecommendationsResponse.model_validate(resp.json())
+    assert parsed.count == len(parsed.recommendations)
+    assert 5 <= parsed.count <= 7
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/forecast/sales", "/forecast/weekday-pattern", "/inventory/restock", "/alerts", "/recommendations"],
+)
+def test_phase89_endpoints_return_503_without_database(path: str, tmp_path: Path) -> None:
     app.dependency_overrides[get_db_path] = lambda: tmp_path / "missing.db"
     try:
         assert client.get(path).status_code == 503

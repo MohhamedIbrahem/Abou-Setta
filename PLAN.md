@@ -46,7 +46,7 @@
 - مطابقة اسم الصنف بالاسم المنظّم مع `products` بتغطي **12.7% بس** من سطور البيع (72/566، و11 منتج من 181).
 - `segment` كله "عادي" (44/44) → الـ segmentation هنبنيها إحنا (RFM).
 - `branchId` فاضي في **3** عملاء من 44.
-- `branchId` فاضي في **27** فاتورة بيع من 171 (16%) بقيمة **106,000.00** = **40%** من الإيرادات → تحليلات الفروع لازم تعرض خانة `Unassigned` بدل ما توحي بتغطية كاملة.
+- `branchId` فاضي في **27** فاتورة بيع من 171 (16%) بقيمة **105,895.00** = **39.7%** من الإيرادات (الرقم 106,000.00 هو الـ subtotal / الـ line grain) → تحليلات الفروع لازم تعرض خانة `Unassigned` بدل ما توحي بتغطية كاملة.
 - `salesId` فاضي في **399** فاتورة من 404 → تحليل المندوبين مش ممكن.
 - **مفيش duplicates خالص**: لا في العملاء ولا الموردين ولا المنتجات (بالاسم أو التليفون أو الـ SKU).
 - **24** فاتورة `sum(items.lineTotal) != subtotal` — كلها فواتير `amountOnly = True` بـ `items` فاضية.
@@ -191,7 +191,7 @@ KPIs: **Revenue, Orders, AOV, Return Rate, Net After Expenses**.
   - `GET /kpis/summary` → revenue, orders, aov, return_rate, net_after_expenses
   - `GET /sales/trend?freq=day|week`
   - `GET /sales/by-branch`
-    > ⚠️ لازم يعرض خانة `Unassigned` (27 فاتورة / 106,000.00 = 40% من المبيعات) وميوحيش بتغطية كاملة للفروع.
+    > ⚠️ لازم يعرض خانة `Unassigned` (27 فاتورة / 105,895.00 = 39.7% من المبيعات) وميوحيش بتغطية كاملة للفروع.
   - `GET /sales/top-products?limit=10` — بالاسم المنظّم (`MANUAL-*`)، مع عمود يوضّح
     إذا الاسم مطابق للكتالوج؛ الـ response يحتوي تحذير إن التغطية بالكتالوج 12.7% بس
   - ~~`GET /sales/top-reps`~~ ❌ **اتشال** — `salesId` فاضي في 399/404، الـ endpoint هترجع
@@ -225,26 +225,26 @@ KPIs: **Revenue, Orders, AOV, Return Rate, Net After Expenses**.
 
 ### Phase 8 — Sales Forecasting & Demand Planning (صفحة 09)
 الداتا ~10 أسابيع (171 فاتورة بيع بس)، فهنعمل حاجة بسيطة وصريحة:
-- [ ] T8.1 Daily sales series + moving average (7 أيام) — على الـ 171 فاتورة بيع بس
-- [ ] T8.2 Trend projection بسيط (Linear Regression على الأيام) لأسبوعين قدام
-- [ ] T8.3 Seasonality: نمط أيام الأسبوع (أنهي يوم أعلى مبيعات)
-- [ ] T8.4 Restock planning: لكل منتج = متوسط البيع اليومي × أيام التغطية مقارنة بالرصيد الحالي (`inventoryBalances`) → قايمة "محتاج يتطلب"
+- [x] T8.1 Daily sales series + moving average (7 أيام) — على الـ 171 فاتورة بيع بس
+- [x] T8.2 Trend projection بسيط (Linear Regression على الأيام) لأسبوعين قدام
+- [x] T8.3 Seasonality: نمط أيام الأسبوع (أنهي يوم أعلى مبيعات)
+- [x] T8.4 Restock planning: لكل منتج = متوسط البيع اليومي × أيام التغطية مقارنة بالرصيد الحالي (`inventoryBalances`) → قايمة "محتاج يتطلب"
       > ⚠️ قيد مهم: `inventoryBalances` مفتاحها `productId`، لكن سطور البيع مفيهاش `productId` خالص.
       > فالـ restock مش هيغطي غير المنتجات اللي اسمها طابق الكتالوج (**11 منتج من 181**). لازم
       > الـ endpoint يوضّح التغطية دي صريح، وميدّيش انطباع إنه بيغطي الكتالوج كله.
-- [ ] T8.5 تقييم بسيط للموديل (MAE على آخر أسبوع)
-- [ ] T8.6 Endpoints: `GET /forecast/sales?days=14`، `GET /forecast/weekday-pattern`، `GET /inventory/restock`
+- [x] T8.5 تقييم بسيط للموديل (MAE على آخر أسبوع)
+- [x] T8.6 Endpoints: `GET /forecast/sales?days=14`، `GET /forecast/weekday-pattern`، `GET /inventory/restock`
 
 **Deliverable:** `src/analytics/forecast.py` + `routers/forecast.py`
 
 ---
 
 ### Phase 9 — AI Alerts, Recommendations & Next Steps (صفحة 10)
-- [ ] T9.1 Anomaly detection: أيام مبيعات شاذة (z-score > 2)، فواتير خصمها كبير، أسعار بيع أقل من التكلفة
-- [ ] T9.2 Smart alerts: منتجات قربت تخلص، عملاء At Risk، موردين رصيدهم كبير
-- [ ] T9.3 Recommendations: 5–7 توصيات مكتوبة مبنية على الأرقام
-- [ ] T9.4 Endpoints: `GET /alerts` (فلتر بـ `type`/`severity`)، `GET /recommendations`
-- [ ] T9.5 `reports/month1_executive_summary.md` + Month 2 roadmap
+- [x] T9.1 Anomaly detection: أيام مبيعات شاذة (z-score > 2)، فواتير خصمها كبير، أسعار بيع أقل من التكلفة
+- [x] T9.2 Smart alerts: منتجات قربت تخلص، عملاء At Risk، موردين رصيدهم كبير
+- [x] T9.3 Recommendations: 5–7 توصيات مكتوبة مبنية على الأرقام
+- [x] T9.4 Endpoints: `GET /alerts` (فلتر بـ `type`/`severity`)، `GET /recommendations`
+- [x] T9.5 `reports/month1_executive_summary.md` + Month 2 roadmap
 
 **Deliverable:** `routers/alerts.py` + الريبورت النهائي
 
