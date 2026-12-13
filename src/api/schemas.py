@@ -353,3 +353,239 @@ class SupplierDetailResponse(BaseModel):
     documents: list[SupplierDocumentItem] | None = None
     ledger_entries: list[LedgerEntryItem] | None = None
     caveats: list[str]
+
+
+# ---------------------------------------------------------------- Phase 8: forecasting
+
+
+class DailySalesPoint(BaseModel):
+    """One calendar day of sales history (0.0 on days without sales)."""
+
+    date: str
+    weekday: str
+    orders: int
+    revenue: float
+    ma7: float | None = Field(default=None, description="7-day moving average; null until 7 days exist.")
+
+
+class ForecastPoint(BaseModel):
+    """One projected day in GET /forecast/sales."""
+
+    date: str
+    weekday: str
+    predicted_revenue: float
+    clamped_at_zero: bool
+
+
+class TrendFit(BaseModel):
+    """Linear regression of daily revenue on the day index."""
+
+    slope_per_day: float
+    intercept: float
+    r2: float
+
+
+class ModelEvaluation(BaseModel):
+    """Hold-out evaluation: fit on all days before the last `holdout_days`, score on them."""
+
+    holdout_days: int
+    train_days: int | None = None
+    mae: float | None = None
+    baseline_mae: float | None = Field(default=None, description="MAE of predicting the training mean every day.")
+    holdout_actual_total: float | None = None
+    holdout_predicted_total: float | None = None
+
+
+class ModelQuality(BaseModel):
+    """How much the forecast can be trusted (it cannot, on this data)."""
+
+    reliable: bool
+    basis: str
+    history_days: int
+    active_days: int
+    zero_days: int
+    zero_day_share_pct: float | None = None
+    mean_daily_revenue_all_days: float | None = None
+    mean_daily_revenue_active_days: float | None = None
+    r2: float | None = None
+    mae_last_7_days: float | None = None
+    baseline_mae_last_7_days: float | None = None
+    evaluation: ModelEvaluation
+    statement: str
+
+
+class SalesForecastResponse(BaseModel):
+    """Response schema for GET /forecast/sales."""
+
+    days: int
+    history_start: str | None = None
+    history_end: str | None = None
+    history: list[DailySalesPoint]
+    trend: TrendFit | None = None
+    forecast: list[ForecastPoint]
+    forecast_total: float | None = None
+    model_quality: ModelQuality | None = None
+    caveats: list[str]
+
+
+class WeekdayItem(BaseModel):
+    """One weekday row in GET /forecast/weekday-pattern."""
+
+    weekday: str
+    days_in_range: int
+    active_days: int
+    total_revenue: float
+    mean_revenue_all_days: float | None = None
+    mean_revenue_active_days: float | None = None
+    max_day_revenue: float | None = None
+    revenue_share_pct: float | None = None
+
+
+class WeekdayPatternResponse(BaseModel):
+    """Response schema for GET /forecast/weekday-pattern."""
+
+    history_start: str | None = None
+    history_end: str | None = None
+    basis: str
+    equal_weekday_counts: bool
+    highest_weekday: str | None = None
+    lowest_weekday: str | None = None
+    weekdays: list[WeekdayItem]
+    caveats: list[str]
+
+
+class RestockItem(BaseModel):
+    """One catalog product with a name-matched demand estimate in GET /inventory/restock."""
+
+    product_id: str
+    product_name: str
+    sku: str | None = None
+    sales_lines: int
+    units_sold: float
+    first_sale: str
+    last_sale: str
+    avg_daily_units: float
+    required_units: float
+    on_hand_qty: float | None = None
+    days_of_cover: float | None = None
+    shortfall_units: float | None = None
+    reorder_needed: bool | None = None
+
+
+class RestockResponse(BaseModel):
+    """Response schema for GET /inventory/restock."""
+
+    cover_days: int
+    history_days: int
+    catalog_products: int
+    products_with_balance: int | None = None
+    products_with_demand_estimate: int
+    coverage_pct: float | None = None
+    total_on_hand_qty: float | None = None
+    zero_stock_product_ids: list[str] | None = None
+    low_stock_threshold_configured: bool | None = Field(
+        default=None, description="False when lowStock is 0 on every product (never configured)."
+    )
+    products_needing_reorder: int
+    products: list[RestockItem]
+    caveats: list[str]
+
+
+# ---------------------------------------------------------------- Phase 9: alerts
+
+
+AlertType = Literal[
+    "sales_anomaly", "large_discount", "below_cost_sale", "stock_depletion",
+    "at_risk_customer", "vendor_balance", "revenue_concentration",
+]
+Severity = Literal["high", "medium", "low"]
+
+
+class AlertItem(BaseModel):
+    """One rule-based alert."""
+
+    type: AlertType
+    severity: Severity
+    title: str
+    message: str
+    entity_id: str | None = None
+    date: str | None = None
+    value: float | None = None
+    threshold: float | None = None
+
+
+class AlertCheck(BaseModel):
+    """Outcome of one alert rule, including rules that found nothing or cannot be computed."""
+
+    type: AlertType
+    status: Literal["alerts", "no_alerts", "not_computable"]
+    alert_count: int
+    explanation: str
+
+
+class AnomalySummary(BaseModel):
+    """Statistics behind the sales_anomaly rule."""
+
+    days_evaluated: int
+    mean_daily_revenue: float
+    sd_daily_revenue: float
+    sd_convention: str
+    z_threshold: float
+    note: str
+
+
+class DiscountSummary(BaseModel):
+    """Statistics behind the large_discount rule."""
+
+    invoices: int
+    invoices_with_discount: int
+    total_discount: float
+    ratio_basis: str
+    ratio_threshold_pct: float
+    invoices_above_threshold: int
+    max_ratio_pct: float | None = None
+    max_ratio_invoice: str | None = None
+
+
+class AtRiskCustomers(BaseModel):
+    """At-risk customer check (empty on this data, with the reason)."""
+
+    customers: list[str]
+    count: int
+    rule: str
+    explanation: str
+
+
+class AlertsResponse(BaseModel):
+    """Response schema for GET /alerts."""
+
+    type: AlertType | None = None
+    severity: Severity | None = None
+    total_alerts: int
+    counts_by_type: dict[str, int]
+    counts_by_severity: dict[str, int]
+    alerts: list[AlertItem]
+    checks: list[AlertCheck]
+    anomaly_summary: AnomalySummary
+    discount_summary: DiscountSummary
+    at_risk_customers: AtRiskCustomers
+    caveats: list[str]
+
+
+class RecommendationItem(BaseModel):
+    """One recommendation with the measured evidence behind it."""
+
+    id: str
+    priority: Literal["high", "medium", "low"]
+    area: str
+    title: str
+    evidence: dict[str, float | int | str | bool | None]
+    action: str
+
+
+class RecommendationsResponse(BaseModel):
+    """Response schema for GET /recommendations."""
+
+    count: int
+    recommendations: list[RecommendationItem]
+    caveats: list[str]

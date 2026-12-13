@@ -134,3 +134,16 @@ Build the SQLite warehouse first, then start the FastAPI server and browse `/doc
 ```
 
 Available Phase 5 endpoints: `GET /health`, `GET /kpis/summary`, `GET /sales/trend`, `GET /sales/by-branch`, `GET /sales/top-products`.
+
+## Forecast, alerts and the final report (Phases 8–9)
+
+- `GET /forecast/sales?days=14`: daily history + 7-day MA and a linear trend projection. Every response
+  carries `model_quality.reliable = false`. 26 active days in 10 weeks cannot support a dependable forecast.
+- `GET /forecast/weekday-pattern`: mean and total revenue per weekday.
+- `GET /inventory/restock?cover_days=14`: reorder need for the 11 of 181 products with name-matched sales.
+- `GET /alerts?type=&severity=`: sales anomalies (z > 2), large discounts, stock depletion, vendor balances,
+  revenue concentration, plus checks that found nothing (at-risk customers) or cannot be computed (below cost).
+- `GET /recommendations`: 7 recommendations, each with live-measured evidence.
+
+The project's final deliverable is [reports/month1_executive_summary.md](reports/month1_executive_summary.md).
+Read its **open question on importer invoices** before using any figure.
