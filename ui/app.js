@@ -11,7 +11,6 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const day = (iso) => { const [, m, d] = String(iso).slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]}`; };
 const dayYear = (iso) => `${day(iso)} ${iso.slice(0, 4)}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /* ------------------------------------------------------------------ API */
 
@@ -99,7 +98,11 @@ function dataTable(el, cols, rows) {
 const SVGNS = "http://www.w3.org/2000/svg";
 function s(tag, attrs = {}, parent) {
   const n = document.createElementNS(SVGNS, tag);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attrs)) {
+    // CSS variables only work through style, and painting with them makes charts follow the theme live.
+    if ((k === "fill" || k === "stroke") && String(v).startsWith("var(")) n.style[k] = v;
+    else n.setAttribute(k, v);
+  }
   if (parent) parent.appendChild(n);
   return n;
 }
@@ -304,7 +307,7 @@ async function loadSales() {
 
   const weekly = $("#chart-weekly");
   weekly.nextElementSibling?.matches("details.data") && weekly.nextElementSibling.remove();
-  const s1 = cssVar("--s1");
+  const s1 = "var(--s1)";
   barChart(weekly, trend.points, {
     label: (r) => r.period.replace(/^\d{4}-/, ""),
     series: [{ key: "revenue", label: "Revenue", color: s1 }],
@@ -437,8 +440,8 @@ loaders.suppliers = async () => {
     `Lead time is not recorded anywhere, so the delay column below is the gap between a document's date and the day it was entered.`;
   const el = $("#chart-purchases");
   const series = [
-    { key: "supplier_purchase_amount", label: "Supplier purchases", color: cssVar("--s1") },
-    { key: "importer_invoice_amount", label: "Importer invoices", color: cssVar("--s2") },
+    { key: "supplier_purchase_amount", label: "Supplier purchases", color: "var(--s1)" },
+    { key: "importer_invoice_amount", label: "Importer invoices", color: "var(--s2)" },
   ];
   legend(el, series.map((sr) => ({ label: sr.label, color: sr.color })));
   barChart(el, trend.points, {
@@ -502,7 +505,7 @@ loaders.forecast = async () => {
   const el = $("#chart-weekday");
   barChart(el, wd.weekdays, {
     label: (r) => r.weekday.slice(0, 3),
-    series: [{ key: "mean_revenue_all_days", label: "Average", color: cssVar("--s1") }],
+    series: [{ key: "mean_revenue_all_days", label: "Average", color: "var(--s1)" }],
     ariaLabel: `Average daily sales by weekday. Highest ${wd.highest_weekday}, lowest ${wd.lowest_weekday}.`,
     tipHtml: (r) => `<b>${r.weekday}</b><br>Average ${fmt(r.mean_revenue_all_days)} a day<br>Sales on ${r.active_days} of ${r.days_in_range} ${r.weekday}s<br>${pct(r.revenue_share_pct)} of revenue`,
     height: 220,
@@ -542,7 +545,7 @@ async function loadForecast() {
 
 function forecastChart(el, fc) {
   el.parentElement.querySelectorAll(".legend, details.data").forEach((n) => n.remove());
-  const colors = { day: cssVar("--ink-3"), ma: cssVar("--s1"), fc: cssVar("--s2") };
+  const colors = { day: "var(--ink-3)", ma: "var(--s1)", fc: "var(--s2)" };
   legend(el, [
     { label: "Daily sales", color: colors.day },
     { label: "7-day average", color: colors.ma, kind: "line" },
@@ -567,7 +570,7 @@ function forecastChart(el, fc) {
     s("polyline", { points: line("ma", 0, split), fill: "none", stroke: colors.ma, "stroke-width": 2, "stroke-linejoin": "round" }, g);
     s("polyline", { points: line("pred", split, pts.length), fill: "none", stroke: colors.fc, "stroke-width": 2, "stroke-dasharray": "5 4" }, g);
     const xs = x(split) - band / 2;
-    s("line", { x1: xs, x2: xs, y1: 0, y2: ih, stroke: cssVar("--ink-2"), "stroke-dasharray": "2 3" }, g);
+    s("line", { x1: xs, x2: xs, y1: 0, y2: ih, stroke: "var(--ink-2)", "stroke-dasharray": "2 3" }, g);
     const lab = s("text", { x: xs + 6, y: 10 }, g);
     lab.textContent = "Projection";
     pts.forEach((p, i) => {
@@ -577,7 +580,7 @@ function forecastChart(el, fc) {
       }
     });
     s("line", { class: "baseline", x1: 0, x2: iw, y1: ih, y2: ih }, g);
-    const cross = s("line", { y1: 0, y2: ih, stroke: cssVar("--ink-2"), visibility: "hidden" }, g);
+    const cross = s("line", { y1: 0, y2: ih, stroke: "var(--ink-2)", visibility: "hidden" }, g);
     const hit = s("rect", { class: "hit", x: 0, y: 0, width: iw, height: ih }, g);
     hit.addEventListener("pointermove", (e) => {
       const r = hit.getBoundingClientRect();
@@ -729,7 +732,7 @@ function renderArtifact(container, art) {
     const el = document.createElement("div");
     el.className = "chart small";
     box.appendChild(el);
-    const color = cssVar(art.forecast ? "--s2" : "--s1");
+    const color = art.forecast ? "var(--s2)" : "var(--s1)";
     barChart(el, art.points, {
       label: (r) => r.label, height: 180,
       series: [{ key: "value", label: art.value_label, color }],

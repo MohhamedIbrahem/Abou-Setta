@@ -22,8 +22,8 @@
   --gold-soft: #fff0cf;
   --sky: #4f9fc0;
   --violet: #7568bd;
-  --s1: #087f8c;
-  --s2: #d99a25;
+  --s1: #008c99;   /* chart series: validated vs #fffdf9 */
+  --s2: #b8790f;
   --seq-0: #edf1ec;
   --seq-1: #cdecea;
   --seq-2: #8fd0cf;
@@ -66,8 +66,8 @@
   --gold-soft: #382e1c;
   --sky: #76c3dd;
   --violet: #a99bea;
-  --s1: #35b8c4;
-  --s2: #e8ad45;
+  --s1: #1fa0ac;   /* chart series: validated vs #14262d */
+  --s2: #cc8d2a;
   --seq-0: #1c2f36;
   --seq-1: #173e44;
   --seq-2: #1b5e66;
