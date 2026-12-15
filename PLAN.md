@@ -250,6 +250,17 @@ KPIs: **Revenue, Orders, AOV, Return Rate, Net After Expenses**.
 
 ---
 
+### Phase 10 — Dashboard UI (إضافة بعد Month 1)
+- [x] T10.1 Dashboard static (HTML + CSS + JS من غير build step ولا مكتبات) في `ui/`، الـ FastAPI بيقدمه على `/ui/` و`/` بيحول عليه
+- [x] T10.2 خمس صفحات: Sales (فلتر تاريخ/فرع + KPIs + calendar للمبيعات اليومية)، Customers، Suppliers، Forecast، Alerts
+- [x] T10.3 الـ charts معمولة SVG باليد، ألوانها متراجعة بالـ validator (light + dark)، وكل chart ليه "Show as table"
+- [x] T10.4 تفاصيل العميل/المورد في dialog، والأسماء العربي بـ `dir="auto"`
+- [x] T10.5 `tests/test_ui.py`: الصفحة والـ assets بيرجعوا 200، ومش ظاهرين في الـ OpenAPI schema
+
+**Deliverable:** `ui/` + `tests/test_ui.py`
+
+---
+
 ## 4. Testing Plan (pytest)
 
 Tests صغيرة وعملية — على fixtures صغيرة مكتوبة باليد، مش على الـ JSON كله (ما عدا smoke test).
@@ -291,6 +302,6 @@ Tests صغيرة وعملية — على fixtures صغيرة مكتوبة بال
 
 ## 6. Out of scope (عشان ما نكبرش المشروع)
 - مفيش cloud / data lake / Airflow — الـ "automation" = سكريبت pipeline واحد.
-- مفيش frontend — الـ API + Swagger UI كفاية (أي frontend أو Power BI ممكن يستهلك الـ API بعدين).
+- الـ frontend = dashboard static واحد بس (Phase 10) — مفيش React ولا Streamlit ولا build tooling.
 - مفيش authentication ولا Docker ولا deployment — الـ API بيشتغل local بس.
 - مفيش deep learning — الـ "AI" هنا = قواعد إحصائية بسيطة + clustering.

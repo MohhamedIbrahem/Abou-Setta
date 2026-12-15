@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AboSetta sales desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="#sales">AboSetta <span>sales desk</span></a>
+      <nav aria-label="Sections">
+        <a href="#sales">Sales</a>
+        <a href="#customers">Customers</a>
+        <a href="#suppliers">Suppliers</a>
+        <a href="#forecast">Forecast</a>
+        <a href="#alerts">Alerts</a>
+      </nav>
+    </div>
+  </header>
+
+  <div id="banner" class="wrap banner" role="alert" hidden></div>
+
+  <main id="main" class="wrap">
+    <!-- Sales -->
+    <section id="view-sales" class="view" aria-labelledby="h-sales">
+      <h1 id="h-sales" class="visually-hidden">Sales</h1>
+      <form id="filters" class="filters" aria-label="Sales filters">
+        <label>From <input type="date" name="start_date" min="2026-10-02" max="2026-12-10"></label>
+        <label>To <input type="date" name="end_date" min="2026-10-02" max="2026-12-10"></label>
+        <label>Branch <select name="branch_id"><option value="">All branches</option></select></label>
+        <button type="reset" class="ghost">Clear filters</button>
+        <p id="filter-error" class="field-error" role="status"></p>
+      </form>
+
+      <div class="hero">
+        <div class="hero-figure">
+          <p class="hero-number" id="hero-revenue">–</p>
+          <p class="hero-text" id="hero-text">Loading sales…</p>
+        </div>
+        <div class="hero-calendar">
+          <div class="cal-head">
+            <h2>Every day of sales</h2>
+            <p class="muted">All branches, weeks start on Saturday</p>
+          </div>
+          <div id="calendar" class="calendar"></div>
+          <div id="cal-legend" class="cal-legend" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <dl id="kpis" class="kpis"></dl>
+
+      <div class="grid grid-7-5">
+        <article class="panel">
+          <h2>Revenue by week</h2>
+          <div id="chart-weekly" class="chart"></div>
+        </article>
+        <article class="panel">
+          <h2>Revenue by branch</h2>
+          <div id="chart-branch"></div>
+          <p class="note" id="branch-note"></p>
+        </article>
+      </div>
+
+      <article class="panel">
+        <h2>Best-selling items</h2>
+        <p class="note" id="products-note"></p>
+        <div id="table-products" class="table-wrap"></div>
+      </article>
+
+      <details class="caveats">
+        <summary>About these numbers</summary>
+        <ul id="kpi-caveats"></ul>
+      </details>
+    </section>
+
+    <!-- Customers -->
+    <section id="view-customers" class="view" aria-labelledby="h-customers" hidden>
+      <h1 id="h-customers">Customers</h1>
+      <p class="lede" id="customers-lede"></p>
+      <div class="grid grid-5-7">
+        <article class="panel">
+          <h2>Customers by segment</h2>
+          <div id="chart-segments"></div>
+          <p class="note">Segments come from recency, frequency and spend (RFM). Rules are listed in the table.</p>
+        </article>
+        <article class="panel">
+          <h2>Top customers</h2>
+          <p class="note">Select a customer to see their purchases.</p>
+          <div id="table-customers" class="table-wrap"></div>
+        </article>
+      </div>
+      <article class="panel">
+        <h2>Segment rules</h2>
+        <div id="table-segments" class="table-wrap"></div>
+      </article>
+    </section>
+
+    <!-- Suppliers -->
+    <section id="view-suppliers" class="view" aria-labelledby="h-suppliers" hidden>
+      <h1 id="h-suppliers">Suppliers</h1>
+      <p class="lede" id="suppliers-lede"></p>
+      <article class="panel">
+        <h2>Purchases by week</h2>
+        <div id="chart-purchases" class="chart"></div>
+      </article>
+      <article class="panel">
+        <h2>Supplier ranking</h2>
+        <p class="note">Ranked by purchase amount. Select a supplier to see documents and ledger entries.</p>
+        <div id="table-suppliers" class="table-wrap tall"></div>
+      </article>
+    </section>
+
+    <!-- Forecast -->
+    <section id="view-forecast" class="view" aria-labelledby="h-forecast" hidden>
+      <h1 id="h-forecast">Forecast</h1>
+      <div class="callout warning" id="forecast-warning" role="note"></div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Daily sales and trend projection</h2>
+          <label>Days ahead
+            <select id="forecast-days">
+              <option>7</option><option selected>14</option><option>28</option>
+            </select>
+          </label>
+        </div>
+        <div id="chart-forecast" class="chart"></div>
+        <dl id="forecast-stats" class="kpis compact"></dl>
+      </div>
+      <div class="grid grid-5-7">
+        <article class="panel">
+          <h2>Average sales by weekday</h2>
+          <div id="chart-weekday" class="chart"></div>
+        </article>
+        <article class="panel">
+          <h2>Restock plan</h2>
+          <p class="note" id="restock-note"></p>
+          <div id="table-restock" class="table-wrap"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Alerts -->
+    <section id="view-alerts" class="view" aria-labelledby="h-alerts" hidden>
+      <h1 id="h-alerts">Alerts</h1>
+      <form id="alert-filters" class="filters" aria-label="Alert filters">
+        <label>Type <select name="type"><option value="">All types</option></select></label>
+        <label>Severity <select name="severity">
+          <option value="">All severities</option><option value="high">High</option>
+          <option value="medium">Medium</option><option value="low">Low</option>
+        </select></label>
+      </form>
+      <div class="grid grid-7-5">
+        <article class="panel">
+          <h2 id="alerts-count">Alerts</h2>
+          <ul id="alert-list" class="alert-list"></ul>
+        </article>
+        <article class="panel">
+          <h2>What each check found</h2>
+          <ul id="check-list" class="check-list"></ul>
+        </article>
+      </div>
+      <article class="panel">
+        <h2>Recommendations</h2>
+        <ol id="rec-list" class="rec-list"></ol>
+      </article>
+    </section>
+  </main>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-head">
+      <h2 id="detail-title" dir="auto"></h2>
+      <button type="button" class="ghost" id="detail-close">Close</button>
+    </div>
+    <div id="detail-body"></div>
+  </dialog>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

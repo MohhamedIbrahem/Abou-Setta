@@ -137,6 +137,20 @@ Build the SQLite warehouse first, then start the FastAPI server and browse `/doc
 .venv\Scripts\python.exe -m uvicorn src.api.main:app --reload
 ```
 
+## Dashboard
+
+With the server running, open **http://127.0.0.1:8000/** (it redirects to `/ui/`). The dashboard is plain
+HTML, CSS and JavaScript in `ui/`, served by the same FastAPI app. There's no build step and no extra
+dependencies. It reads the endpoints below and has five views:
+
+- **Sales**: date and branch filters, revenue, a calendar of every sales day, KPIs, weekly and per-branch revenue, best-selling items
+- **Customers**: RFM segments, top customers (select one for their purchases)
+- **Suppliers**: weekly purchases by channel, supplier ranking (select one for documents and ledger)
+- **Forecast**: daily sales with the trend projection and its reliability warning, weekday pattern, restock plan
+- **Alerts**: alerts filtered by type and severity, what each check found, recommendations
+
+Each chart has a "Show as table" view. Light and dark mode follow the system setting.
+
 Endpoints:
 
 - Phase 5: `GET /health`, `GET /kpis/summary`, `GET /sales/trend`, `GET /sales/by-branch`, `GET /sales/top-products`

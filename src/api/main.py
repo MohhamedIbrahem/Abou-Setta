@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from src.analytics.kpis import BranchNotFoundError
 from src.analytics.rfm import CustomerNotFoundError
@@ -19,6 +20,8 @@ from src.api.routers.kpis import router as kpis_router
 from src.api.routers.sales import router as sales_router
 from src.api.routers.suppliers import router as suppliers_router
 from src.api.schemas import HealthResponse
+
+UI_DIR = Path(__file__).resolve().parents[2] / "ui"
 
 app = FastAPI(
     title="AboSetta BI & Analytics API",
@@ -87,3 +90,12 @@ app.include_router(customers_router)
 app.include_router(suppliers_router)
 app.include_router(forecast_router)
 app.include_router(alerts_router)
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    """Send browsers to the dashboard."""
+    return RedirectResponse(url="/ui/")
+
+
+app.mount("/ui", StaticFiles(directory=UI_DIR, html=True), name="ui")
