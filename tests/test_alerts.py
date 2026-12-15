@@ -122,6 +122,39 @@ def test_recommendations_are_tied_to_measured_numbers(warehouse: sqlite3.Connect
     assert ev["R2"]["items_with_zero_cost_price"] == 2010
     assert ev["R3"]["top_customer_share_pct"] == pytest.approx(59.92, abs=0.005)
     assert ev["R4"]["unassigned_invoices"] == 27
-    assert ev["R5"]["invoices_without_sales_id"] == 399
+    assert ev["R5"]["invoices_without_sales_id"] == 171 and ev["R5"]["share_pct"] == 100.0
     assert ev["R6"]["products_with_low_stock_unset"] == 181
     assert ev["R7"]["suppliers_with_valid_phone"] == 15
+
+
+def test_zero_subtotal_discount_is_flagged_as_full_discount() -> None:
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        """
+        CREATE TABLE Dim_Date (date_key INT, date TEXT);
+        INSERT INTO Dim_Date VALUES (20260105, '2026-01-05');
+        CREATE TABLE Fact_Sales_Invoice (invoice_key TEXT, invoice_number TEXT, date_key INT,
+            customer_key TEXT, subtotal REAL, discount REAL, total REAL);
+        INSERT INTO Fact_Sales_Invoice VALUES ('I1', 'N1', 20260105, 'C', 0, 500, 0);
+        INSERT INTO Fact_Sales_Invoice VALUES ('I2', 'N2', 20260105, 'C', NULL, 50, 0);
+        INSERT INTO Fact_Sales_Invoice VALUES ('I3', 'N3', 20260105, 'C', 1000, 10, 990);
+        """
+    )
+    try:
+        r = detect_large_discounts(conn)
+    finally:
+        conn.close()
+    assert {f["invoice_key"] for f in r["flagged"]} == {"I1", "I2"}
+    assert all(f["discount_ratio_pct"] == 100.0 for f in r["flagged"])
+
+
+def test_vendor_alerts_respect_minimum_balance(all_alerts: dict) -> None:
+    from src.analytics.alerts import VENDOR_MIN_BALANCE
+
+    vendor = [a for a in all_alerts["alerts"] if a["type"] == "vendor_balance"]
+    assert vendor and all(abs(a["value"]) >= VENDOR_MIN_BALANCE for a in vendor)
+
+
+def test_salesid_evidence_counts_sales_invoices_only(warehouse: sqlite3.Connection) -> None:
+    r5 = next(r for r in get_recommendations(warehouse)["recommendations"] if r["id"] == "R5")
+    assert r5["evidence"]["invoices"] == 171

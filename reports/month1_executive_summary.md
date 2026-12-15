@@ -167,7 +167,7 @@ them with the evidence calculated live.
 3. **Reduce dependence on one customer.** One account is 59.92% of revenue (159,675.00 of 266,482.00).
 4. **Require a branch on every sales invoice.** 27 of 171 invoices (105,895.00, 39.74% of revenue)
    have no branch.
-5. **Record the sales rep.** `salesId` is empty on 399 of 404 invoices (98.76%).
+5. **Record the sales rep.** `salesId` is empty on all 171 customer sales invoices (100%; 399 of 404 across all invoice types).
 6. **Set real reorder thresholds.** `lowStock` is 0 on 181 of 181 products.
 7. **Fix supplier contact data.** Only 15 of 106 supplier phone numbers are valid; the rest are
    placeholders such as `010000`. Start with the vendors that hold the largest balances.

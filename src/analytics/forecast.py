@@ -177,7 +177,7 @@ def get_sales_forecast(conn: sqlite3.Connection, days: int = DEFAULT_FORECAST_DA
         "trend": {
             "slope_per_day": round(slope, 2),
             "intercept": round(float(model.intercept_), 2),
-            "r2": round(r2, 4),
+            "r2": round(r2, 4) if not math.isnan(r2) else None,
         },
         "forecast": forecast,
         "forecast_total": round(float(pred.sum()), 2),
@@ -307,7 +307,8 @@ def get_restock_plan(
         units = float(r["units_sold"])
         avg = units / history_days if history_days else 0.0
         required = avg * cover_days
-        qty = on_hand.get(str(r["product_id"])) if balances is not None else None
+        # Balances loaded but no row for this product: no stock was ever recorded, so treat it as 0.
+        qty = on_hand.get(str(r["product_id"]), 0.0) if balances is not None else None
         rows.append(
             {
                 "product_id": str(r["product_id"]),
@@ -329,7 +330,7 @@ def get_restock_plan(
                              else float("inf"), r["product_id"]))
 
     zero_stock = (
-        sorted(balances.loc[balances["on_hand_qty"] == 0, "product_id"].tolist()) if balances is not None else None
+        sorted(balances.loc[balances["on_hand_qty"] <= 0, "product_id"].tolist()) if balances is not None else None
     )
     caveats = [
         f"Coverage: only {len(rows)} of {catalog_total} catalog products have any matched sales, so restock advice "

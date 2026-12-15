@@ -15,7 +15,8 @@ import pandas as pd
 
 from src.analytics.forecast import DEFAULT_COVER_DAYS, daily_sales_series, get_restock_plan
 from src.analytics.kpis import _get_raw_store, get_sales_by_branch
-from src.analytics.rfm import get_customer_segments, get_top_customers
+from src.analytics.rfm import compute_rfm, get_customer_segments, get_top_customers
+from src.clean import filter_sales_invoices
 from src.analytics.suppliers import _ledger
 
 ANOMALY_Z_THRESHOLD = 2.0
@@ -24,6 +25,8 @@ DISCOUNT_RATIO_THRESHOLD = 0.20
 DISCOUNT_HIGH_RATIO = 0.50
 VENDOR_ALERT_TOP_N = 5
 VENDOR_HIGH_BALANCE = 300_000.0
+VENDOR_MIN_BALANCE = 50_000.0
+VENDOR_PARTY_TYPES = ("supplier", "importer")
 CONCENTRATION_MEDIUM_PCT = 25.0
 CONCENTRATION_HIGH_PCT = 50.0
 
@@ -108,7 +111,11 @@ def detect_large_discounts(
         conn,
     )
     discounted = inv.loc[inv["discount"] > 0].copy()
-    discounted["ratio"] = discounted["discount"] / discounted["subtotal"].where(discounted["subtotal"] > 0)
+    # A discount on a zero/NULL subtotal wipes out the whole invoice: count it as a 100% discount
+    # instead of letting the NaN ratio drop it silently.
+    subtotal = discounted["subtotal"].fillna(0.0)
+    discounted["ratio"] = (discounted["discount"] / subtotal.where(subtotal > 0)).fillna(1.0)
+    discounted["subtotal"] = subtotal
     flagged = discounted.loc[discounted["ratio"] > ratio_threshold].sort_values(
         ["ratio", "invoice_key"], ascending=[False, True]
     )
@@ -117,7 +124,8 @@ def detect_large_discounts(
         "invoices": int(len(inv)),
         "invoices_with_discount": int(len(discounted)),
         "total_discount": round(float(discounted["discount"].sum()), 2),
-        "ratio_basis": "discount / subtotal (the pre-discount invoice amount)",
+        "ratio_basis": "discount / subtotal (the pre-discount invoice amount); a discount on a zero or "
+                       "missing subtotal counts as 100%",
         "ratio_threshold_pct": round(ratio_threshold * 100.0, 2),
         "invoices_above_threshold": int(len(flagged)),
         "max_ratio_pct": round(float(top["ratio"]) * 100.0, 2) if top is not None else None,
@@ -156,9 +164,13 @@ def _vendor_balances(
         return [], []
     names = dict(conn.execute("SELECT supplier_key, supplier_name FROM Dim_Supplier").fetchall())
     ledger = ledger.assign(partyType=ledger["partyType"].fillna("").astype(str))
+    ledger = ledger.loc[ledger["partyType"].isin(VENDOR_PARTY_TYPES)]
+    if ledger.empty:
+        return [], []
     types_per_party = ledger.groupby("partyId")["partyType"].nunique()
     mixed = sorted(types_per_party[types_per_party > 1].index.astype(str))
     grouped = ledger.groupby(["partyId", "partyType"])["amount"].sum()
+    grouped = grouped.loc[grouped.abs() >= VENDOR_MIN_BALANCE]
     grouped = grouped.reindex(grouped.abs().sort_values(ascending=False).index)
     top = [
         {"party_id": str(pid), "party_name": str(names.get(pid, "") or ""), "party_type": ptype,
@@ -223,7 +235,7 @@ def _build_alerts(
         demand_ids.add(p["product_id"])
         if p["reorder_needed"]:
             alerts.append(_alert(
-                "stock_depletion", "high" if (p["on_hand_qty"] or 0) == 0 else "medium",
+                "stock_depletion", "high" if (p["on_hand_qty"] or 0) <= 0 else "medium",
                 f"Reorder {p['product_name']}",
                 f"On hand {p['on_hand_qty']:g} vs {p['required_units']:g} units needed for {cover_days} days "
                 f"(avg {p['avg_daily_units']:g}/day from name-matched sales).",
@@ -234,24 +246,35 @@ def _build_alerts(
             continue
         alerts.append(_alert(
             "stock_depletion", "medium", f"Out of stock: {pid}",
-            "On-hand qty is 0. Demand is unknown (no sales line matches this product), so urgency cannot be "
+            "On-hand qty is 0 or below. Demand is unknown (no sales line matches this product), so urgency cannot be "
             "judged from the data.",
             entity_id=pid, value=0.0, threshold=None,
         ))
     check("stock_depletion", before,
           f"Products with a demand estimate ({restock['products_with_demand_estimate']} of "
           f"{restock['catalog_products']}) alert when on_hand < avg daily units x {cover_days} cover days; "
-          "every product at qty 0 also alerts. lowStock is unset (0) on all products, so it is not used.")
+          "every product at qty <= 0 also alerts. lowStock is unset (0) on all products, so it is not used.")
 
     # At-risk customers: report the empty result honestly
     before = len(alerts)
     segments = get_customer_segments(conn)
     at_risk = next(s for s in segments["segments"] if s["segment"] == "At Risk")
+    at_risk_members = [c for c in compute_rfm(conn)["customers"] if c["segment"] == "At Risk"]
+    for c in at_risk_members:
+        alerts.append(_alert(
+            "at_risk_customer", "medium", f"At-risk customer: {c['customer_name'] or c['customer_key']}",
+            f"Last purchase {c['last_purchase']} ({c['recency_days']} days ago), {c['frequency']} invoices, "
+            f"{c['monetary']:,.2f} total. Reach out before the account lapses.",
+            entity_id=c["customer_key"], date=c["last_purchase"], value=float(c["recency_days"]),
+        ))
     at_risk_block = {
-        "customers": [],
-        "count": at_risk["customers"],
+        "customers": [c["customer_key"] for c in at_risk_members],
+        "count": len(at_risk_members),
         "rule": at_risk["rule"],
-        "explanation": segments["recency_note"] or "No customer meets the At Risk rule.",
+        "explanation": (
+            f"{len(at_risk_members)} customers meet the At Risk rule." if at_risk_members
+            else segments["recency_note"] or "No customer meets the At Risk rule."
+        ),
     }
     check("at_risk_customer", before,
           f"Phase 6 RFM rule '{at_risk['rule']}' finds {at_risk['customers']} customers. The threshold is not "
@@ -262,7 +285,7 @@ def _build_alerts(
     vendor_result = _vendor_balances(conn, backup_path)
     vendors, mixed_parties = vendor_result if vendor_result is not None else (None, [])
     for v in vendors or []:
-        direction = "we owe" if v["balance"] < 0 else "owes us"
+        direction = "we owe" if v["balance"] < 0 else ("owes us" if v["balance"] > 0 else "settled")
         alerts.append(_alert(
             "vendor_balance", "high" if abs(v["balance"]) >= VENDOR_HIGH_BALANCE else "medium",
             f"Large ledger balance: {v['party_name'] or v['party_id']}",
@@ -271,7 +294,8 @@ def _build_alerts(
             entity_id=v["party_id"], value=v["balance"], threshold=VENDOR_HIGH_BALANCE,
         ))
     vendor_note = (
-        f"Top {VENDOR_ALERT_TOP_N} ledger accounts by absolute balance, per (partyId, partyType); "
+        f"Top {VENDOR_ALERT_TOP_N} supplier/importer ledger accounts by absolute balance, per (partyId, "
+        f"partyType), with |balance| >= {VENDOR_MIN_BALANCE:,.0f}; "
         f"|balance| >= {VENDOR_HIGH_BALANCE:,.0f} is high severity."
     )
     if mixed_parties:
@@ -351,9 +375,10 @@ def _raw_invoice_metrics(backup_path: str | Path | None) -> dict[str, int] | Non
     if inv is None or inv.empty:
         return None
     items = [it for its in inv["items"] if isinstance(its, list) for it in its if isinstance(it, dict)]
+    sales = filter_sales_invoices(inv)
     return {
-        "invoices": int(len(inv)),
-        "sales_id_empty": int((inv["salesId"].fillna("").astype(str).str.strip() == "").sum()),
+        "sales_invoices": int(len(sales)),
+        "sales_id_empty": int((sales["salesId"].fillna("").astype(str).str.strip() == "").sum()),
         "items": len(items),
         "items_manual_no_product": sum(
             1 for it in items if it.get("manual") is True and not str(it.get("productId") or "").strip()),
@@ -385,6 +410,7 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
             "id": "R1", "priority": "high", "area": "data_capture",
             "title": "Link every invoice line to a catalog product",
             "evidence": {
+                "scope": "all invoice line items (sales and purchase documents)",
                 "items": raw and raw["items"],
                 "items_manual_without_product_id": raw and raw["items_manual_no_product"],
                 "share_pct": pct(raw and raw["items_manual_no_product"], raw and raw["items"]),
@@ -397,6 +423,7 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
             "id": "R2", "priority": "high", "area": "data_capture",
             "title": "Capture cost at the time of sale",
             "evidence": {
+                "scope": "all invoice line items (sales and purchase documents)",
                 "items": raw and raw["items"],
                 "items_with_zero_cost_price": raw and raw["items_zero_cost"],
                 "gross_profit_computable": False,
@@ -432,9 +459,10 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
             "id": "R5", "priority": "medium", "area": "data_capture",
             "title": "Record the sales rep on each invoice",
             "evidence": {
-                "invoices": raw and raw["invoices"],
+                "scope": "non-cancelled customer sales invoices",
+                "invoices": raw and raw["sales_invoices"],
                 "invoices_without_sales_id": raw and raw["sales_id_empty"],
-                "share_pct": pct(raw and raw["sales_id_empty"], raw and raw["invoices"]),
+                "share_pct": pct(raw and raw["sales_id_empty"], raw and raw["sales_invoices"]),
             },
             "action": "Make salesId required for customer invoices so rep performance and commissions can be "
                       "analysed.",

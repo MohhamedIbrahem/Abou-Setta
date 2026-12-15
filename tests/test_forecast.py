@@ -158,3 +158,13 @@ def test_restock_need_scales_with_cover_days(warehouse: sqlite3.Connection) -> N
     assert get_restock_plan(warehouse, cover_days=365)["products_needing_reorder"] >= 1
     with pytest.raises(ValueError):
         get_restock_plan(warehouse, cover_days=0)
+
+
+def test_single_day_forecast_has_null_r2_not_nan() -> None:
+    conn = _fixture_conn({"2026-01-05": 500.0})
+    try:
+        r = get_sales_forecast(conn, days=3)
+    finally:
+        conn.close()
+    assert r["trend"]["r2"] is None
+    assert len(r["forecast"]) == 3

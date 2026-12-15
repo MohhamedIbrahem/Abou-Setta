@@ -382,7 +382,7 @@ class TrendFit(BaseModel):
 
     slope_per_day: float
     intercept: float
-    r2: float
+    r2: float | None = None
 
 
 class ModelEvaluation(BaseModel):
