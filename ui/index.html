@@ -16,6 +16,7 @@
       <a class="brand" href="#sales">AboSetta <span>sales desk</span></a>
       <nav aria-label="Sections">
         <a href="#sales">Sales</a>
+        <a href="#assistant">Assistant</a>
         <a href="#customers">Customers</a>
         <a href="#suppliers">Suppliers</a>
         <a href="#forecast">Forecast</a>
@@ -40,8 +41,8 @@
 
       <div class="hero">
         <div class="hero-figure">
-          <p class="hero-number" id="hero-revenue">–</p>
-          <p class="hero-text" id="hero-text">Loading sales…</p>
+          <p class="hero-number" id="hero-revenue">&#x2013;</p>
+          <p class="hero-text" id="hero-text">Loading sales&#x2026;</p>
         </div>
         <div class="hero-calendar">
           <div class="cal-head">
@@ -77,6 +78,44 @@
         <summary>About these numbers</summary>
         <ul id="kpi-caveats"></ul>
       </details>
+    </section>
+
+    <!-- Assistant -->
+    <section id="view-assistant" class="view" aria-labelledby="h-assistant" hidden>
+      <h1 id="h-assistant">Assistant</h1>
+      <p class="lede">Ask about sales, items, customers, suppliers and stock in English or Arabic. Every number comes
+        from your data; forecasts are labelled, and the assistant can't change any records.</p>
+      <div id="ai-setup" class="callout warning" role="note" hidden></div>
+      <div class="grid grid-7-5 assistant">
+        <article class="panel chat" aria-label="Conversation">
+          <div class="panel-head">
+            <h2>Conversation</h2>
+            <button type="button" class="ghost" id="chat-new">New conversation</button>
+          </div>
+          <div id="chat-log" class="chat-log" aria-live="polite"></div>
+          <div id="chat-suggest" class="suggest" aria-label="Suggested questions"></div>
+          <form id="chat-form" class="chat-form">
+            <label class="visually-hidden" for="chat-input">Your question</label>
+            <textarea id="chat-input" rows="2" dir="auto" maxlength="4000"
+              placeholder="Ask a question, e.g. Which items sell the least?"></textarea>
+            <button type="submit" class="primary" id="chat-send">Ask</button>
+          </form>
+        </article>
+        <aside class="panel" aria-labelledby="h-insights">
+          <div class="panel-head">
+            <h2 id="h-insights">Insights</h2>
+            <div class="brief-controls">
+              <select id="brief-lang" aria-label="Summary language">
+                <option value="en">English</option><option value="ar">&#x0639;&#x0631;&#x0628;&#x064a;</option>
+              </select>
+              <button type="button" class="ghost" id="brief-btn">Summarize with AI</button>
+            </div>
+          </div>
+          <p class="note">Found automatically from your data. Each shows how urgent it is and how far the data can be trusted.</p>
+          <div id="brief-out" class="brief" hidden></div>
+          <ul id="insight-list" class="insight-list"></ul>
+        </aside>
+      </div>
     </section>
 
     <!-- Customers -->

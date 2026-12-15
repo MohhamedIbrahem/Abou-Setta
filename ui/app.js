@@ -4,9 +4,9 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const NUM = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const DEC = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-const fmt = (v) => (v == null ? "–" : NUM.format(v));
-const fmt2 = (v) => (v == null ? "–" : DEC.format(v));
-const pct = (v, d = 1) => (v == null ? "–" : `${Number(v).toFixed(d)}%`);
+const fmt = (v) => (v == null ? "\u2013" : NUM.format(v));
+const fmt2 = (v) => (v == null ? "\u2013" : DEC.format(v));
+const pct = (v, d = 1) => (v == null ? "\u2013" : `${Number(v).toFixed(d)}%`);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (iso) => { const [, m, d] = String(iso).slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]}`; };
 const dayYear = (iso) => `${day(iso)} ${iso.slice(0, 4)}`;
@@ -19,12 +19,13 @@ class ApiError extends Error {
   constructor(status, detail) { super(detail); this.status = status; }
 }
 
-async function api(path, params = {}) {
+async function api(path, params = {}, payload) {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v != null));
   const url = q.toString() ? `${path}?${q}` : path;
   let res;
   try {
-    res = await fetch(url);
+    res = await fetch(url, payload === undefined ? undefined
+      : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   } catch {
     throw new ApiError(0, "The API is not reachable. Start it with: uvicorn src.api.main:app --reload, then reload this page.");
   }
@@ -68,7 +69,7 @@ function table(el, cols, rows, { onRow, empty = "Nothing to show." } = {}) {
   const body = rows.map((r, i) => {
     const cells = cols.map((c) => {
       const raw = r[c.key];
-      const val = c.fmt ? c.fmt(raw, r) : esc(raw ?? "–");
+      const val = c.fmt ? c.fmt(raw, r) : esc(raw ?? "\u2013");
       return `<td class="${c.num ? "num" : ""}"${c.ar ? ' dir="auto" lang="ar"' : ""}>${val}</td>`;
     }).join("");
     return onRow ? `<tr class="clickable" tabindex="0" data-i="${i}">${cells}</tr>` : `<tr>${cells}</tr>`;
@@ -207,7 +208,7 @@ function legend(el, items) {
 
 /* ------------------------------------------------------------------ router */
 
-const VIEWS = ["sales", "customers", "suppliers", "forecast", "alerts"];
+const VIEWS = ["sales", "assistant", "customers", "suppliers", "forecast", "alerts"];
 const loaded = new Set();
 const loaders = {};
 
@@ -218,7 +219,7 @@ function route() {
     if (a.getAttribute("href") === `#${name}`) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  document.title = `${name[0].toUpperCase()}${name.slice(1)} · AboSetta sales desk`;
+  document.title = `${name[0].toUpperCase()}${name.slice(1)} \u00b7 AboSetta sales desk`;
   if (!loaded.has(name)) {
     loaded.add(name);
     loaders[name]().catch(fail);
@@ -283,7 +284,7 @@ async function loadSales() {
   $("#kpis").innerHTML = [
     kpi("Average invoice", fmt(summary.aov)),
     kpi("Revenue minus expenses", fmt(summary.net_after_expenses), p.branch_id || p.start_date || p.end_date ? "Expenses are not split by branch or date" : null),
-    kpi("Week-over-week growth", summary.wow_growth == null ? "–" : `${summary.wow_growth > 0 ? "+" : ""}${pct(summary.wow_growth)}`, "Last two weeks with sales"),
+    kpi("Week-over-week growth", summary.wow_growth == null ? "\u2013" : `${summary.wow_growth > 0 ? "+" : ""}${pct(summary.wow_growth)}`, "Last two weeks with sales"),
     kpi("Customer returns", pct(summary.return_rate), "No customer returns recorded"),
     kpi("Gross profit", "Not in the data", "Invoice lines carry no cost", true),
   ].join("");
@@ -400,12 +401,12 @@ async function openCustomer(id) {
   const c = await api(`/customers/${encodeURIComponent(id)}`);
   openDetail(c.customer_name || c.customer_key, `
     <dl class="kpis">
-      <div><dt>Segment</dt><dd>${esc(c.segment || "–")}</dd></div>
+      <div><dt>Segment</dt><dd>${esc(c.segment || "\u2013")}</dd></div>
       <div><dt>Days since last purchase</dt><dd>${fmt(c.recency_days)}</dd></div>
       <div><dt>Invoices</dt><dd>${fmt(c.frequency)}</dd></div>
       <div><dt>Total spend</dt><dd>${fmt(c.monetary)}</dd></div>
     </dl>
-    <p class="note">First purchase ${c.first_purchase ? dayYear(c.first_purchase) : "–"}, last ${c.last_purchase ? dayYear(c.last_purchase) : "–"}.</p>
+    <p class="note">First purchase ${c.first_purchase ? dayYear(c.first_purchase) : "\u2013"}, last ${c.last_purchase ? dayYear(c.last_purchase) : "\u2013"}.</p>
     <h3>Purchases</h3><div class="table-wrap" id="d-table"></div>
     ${c.caveats?.length ? `<p class="note">${c.caveats.map(esc).join(" ")}</p>` : ""}`);
   table($("#d-table"), [
@@ -448,7 +449,7 @@ loaders.suppliers = async () => {
     { key: "document_count", label: "Documents", num: true, fmt },
     { key: "purchase_amount", label: "Purchases", num: true, fmt },
     { key: "mean_data_entry_lag_days", label: "Entry delay (days)", num: true, fmt: fmt2 },
-    { key: "ledger_balance", label: "Ledger balance", num: true, fmt: (v, r) => (v == null ? "–" : `${fmt(Math.abs(v))} <span class="muted">${dir[r.balance_direction] || ""}</span>`) },
+    { key: "ledger_balance", label: "Ledger balance", num: true, fmt: (v, r) => (v == null ? "\u2013" : `${fmt(Math.abs(v))} <span class="muted">${dir[r.balance_direction] || ""}</span>`) },
   ], rank.vendors, { onRow: (r) => openSupplier(r.supplier_id).catch(fail) });
 };
 
@@ -459,21 +460,21 @@ async function openSupplier(id) {
     <dl class="kpis">
       <div><dt>Purchases</dt><dd>${fmt(v.purchase_amount)}</dd></div>
       <div><dt>Documents</dt><dd>${fmt(v.document_count)}</dd></div>
-      <div><dt>Ledger balance</dt><dd>${v.ledger_balance == null ? "–" : fmt(Math.abs(v.ledger_balance))}<span class="sub">${esc({ payable: "We owe", receivable: "Owes us" }[v.balance_direction] || "")}</span></dd></div>
-      <div><dt>Median entry delay</dt><dd>${lag.median_days == null ? "–" : `${fmt2(lag.median_days)} days`}<span class="sub">Longest ${fmt(lag.max_days)} days</span></dd></div>
+      <div><dt>Ledger balance</dt><dd>${v.ledger_balance == null ? "\u2013" : fmt(Math.abs(v.ledger_balance))}<span class="sub">${esc({ payable: "We owe", receivable: "Owes us" }[v.balance_direction] || "")}</span></dd></div>
+      <div><dt>Median entry delay</dt><dd>${lag.median_days == null ? "\u2013" : `${fmt2(lag.median_days)} days`}<span class="sub">Longest ${fmt(lag.max_days)} days</span></dd></div>
     </dl>
     <h3>Documents</h3><div class="table-wrap" id="d-docs"></div>
     <h3>Ledger entries</h3><div class="table-wrap" id="d-ledger"></div>
     ${v.caveats?.length ? `<details class="caveats"><summary>About these numbers</summary><ul>${v.caveats.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details>` : ""}`);
   table($("#d-docs"), [
-    { key: "invoice_date", label: "Date", fmt: (x) => (x ? dayYear(x) : "–") },
+    { key: "invoice_date", label: "Date", fmt: (x) => (x ? dayYear(x) : "\u2013") },
     { key: "document_number", label: "Document" },
     { key: "channel", label: "Channel" },
     { key: "data_entry_lag_days", label: "Entry delay", num: true, fmt },
     { key: "total", label: "Total", num: true, fmt: (x, r) => `${fmt(x)}${r.cancelled ? ' <span class="tag">Cancelled</span>' : ""}` },
   ], v.documents, { empty: "No documents." });
   table($("#d-ledger"), [
-    { key: "date", label: "Date", fmt: (x) => (x ? dayYear(x) : "–") },
+    { key: "date", label: "Date", fmt: (x) => (x ? dayYear(x) : "\u2013") },
     { key: "kind", label: "Entry" },
     { key: "party_type", label: "Account" },
     { key: "amount", label: "Amount", num: true, fmt },
@@ -521,7 +522,7 @@ async function loadForecast() {
   $("#forecast-stats").innerHTML = [
     ["Projected sales", fmt(fc.forecast_total), `Next ${days} days`],
     ["Average error, last 7 days", fmt(mq.mae_last_7_days), `Predicting the average instead: ${fmt(mq.baseline_mae_last_7_days)}`],
-    ["Fit of the trend line (R²)", mq.r2 == null ? "–" : fmt2(mq.r2), "1.0 would be a perfect fit"],
+    ["Fit of the trend line (R\u00b2)", mq.r2 == null ? "\u2013" : fmt2(mq.r2), "1.0 would be a perfect fit"],
     ["Days with sales", `${mq.active_days} of ${mq.history_days}`, null],
   ].map(([l, v, sub]) => `<div><dt>${esc(l)}</dt><dd>${v}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</dd></div>`).join("");
   forecastChart($("#chart-forecast"), fc);
@@ -573,7 +574,7 @@ function forecastChart(el, fc) {
       cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
       showTip(e, p.pred != null
         ? `<b>${p.weekday} ${dayYear(p.date)}</b><br>Projected ${fmt(p.pred)}`
-        : `<b>${p.weekday} ${dayYear(p.date)}</b><br>Sales ${fmt(p.rev)}${p.orders ? ` from ${p.orders} invoices` : ""}<br>7-day average ${p.ma == null ? "–" : fmt(p.ma)}`);
+        : `<b>${p.weekday} ${dayYear(p.date)}</b><br>Sales ${fmt(p.rev)}${p.orders ? ` from ${p.orders} invoices` : ""}<br>7-day average ${p.ma == null ? "\u2013" : fmt(p.ma)}`);
     });
     hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
   });
@@ -610,7 +611,9 @@ loaders.alerts = async () => {
   $("#rec-list").innerHTML = rec.recommendations.map((r) => `
     <li>
       <p class="rec-title"><span>${esc(r.title)}</span>${sev(prio[r.priority] || "low", `${r.priority[0].toUpperCase()}${r.priority.slice(1)} priority`)}</p>
-      <p class="rec-action">${esc(r.action)}</p>
+      ${r.detected ? `<p class="rec-action"><b>Found:</b> ${esc(r.detected)}</p>` : ""}
+      ${r.why_it_matters ? `<p class="rec-action"><b>Why it matters:</b> ${esc(r.why_it_matters)}</p>` : ""}
+      <p class="rec-action"><b>What to do:</b> ${esc(r.action)}</p>
       <p class="rec-evidence">${Object.entries(r.evidence).filter(([k, v]) => v != null && k !== "scope").map(([k, v]) => `${esc(k.replace(/_/g, " "))}: ${esc(typeof v === "number" ? fmt2(v) : v)}`).join("; ")}${r.evidence.scope ? `. Counted over ${esc(r.evidence.scope)}.` : ""}</p>
     </li>`).join("");
 };
@@ -624,8 +627,8 @@ async function loadAlerts() {
   $("#alert-list").innerHTML = list.length
     ? list.map((al) => `
       <li>
-        <div class="alert-head">${sev(al.severity)}<span class="alert-title" dir="auto">${esc(al.title)}</span><span class="tag">${esc(TYPE_LABELS[al.type] || al.type)}</span></div>
-        <p class="alert-msg" dir="auto">${esc(al.message)}</p>
+        <div class="alert-head">${sev(al.severity)}<span class="alert-title">${esc(al.title)}</span><span class="tag">${esc(TYPE_LABELS[al.type] || al.type)}</span></div>
+        <p class="alert-msg">${esc(al.message)}</p>
       </li>`).join("")
     : `<li class="empty">No alerts match these filters. Choose All types or All severities to see more.</li>`;
   $("#check-list").innerHTML = a.checks.map((c) => `
@@ -635,6 +638,212 @@ async function loadAlerts() {
       <p class="check-explain">${esc(c.explanation)}</p>
     </li>`).join("");
 }
+
+/* ------------------------------------------------------------------ Assistant */
+
+const SUGGESTIONS = [
+  "How do sales this month compare with last month?",
+  "Which items bring in the most revenue?",
+  "Which items sell the least?",
+  "Who are my top customers?",
+  "Are any customers likely to stop buying?",
+  "What should I restock?",
+  "Is anything unusual happening in the business?",
+  "What sales do you expect in the next two weeks?",
+  "\u0627\u0644\u0645\u0628\u064a\u0639\u0627\u062a \u0627\u0644\u0634\u0647\u0631 \u062f\u0647 \u0639\u0627\u0645\u0644\u0629 \u0625\u0632\u0627\u064a \u0645\u0642\u0627\u0631\u0646\u0629 \u0628\u0627\u0644\u0634\u0647\u0631 \u0627\u0644\u0644\u064a \u0641\u0627\u062a\u061f",
+  "\u0645\u064a\u0646 \u0623\u0643\u062a\u0631 \u0627\u0644\u0639\u0645\u0644\u0627\u0621 \u0634\u0631\u0627\u0621\u061f",
+  "\u0625\u064a\u0647 \u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a \u0627\u0644\u0644\u064a \u0645\u062d\u062a\u0627\u062c \u0623\u0637\u0644\u0628\u0647\u0627\u061f",
+];
+
+/** Direction of a whole text: RTL when it is mostly Arabic letters. Inline Arabic names in an English
+ * sentence stay correct under LTR thanks to the bidi algorithm; per-paragraph dir="auto" would flip a whole
+ * English sentence that merely starts with an Arabic name. */
+function textDir(s) {
+  const ar = (String(s).match(/[\u0600-\u06ff]/g) || []).length;
+  const la = (String(s).match(/[A-Za-z]/g) || []).length;
+  return ar > la ? "rtl" : "ltr";
+}
+
+/** Wrap runs of Arabic text in <bdi> so a name can't reorder the numbers and punctuation around it. */
+const isolate = (html) => html.replace(/[\u0600-\u06ff][\u0600-\u06ff\s\d()]*[\u0600-\u06ff)]|[\u0600-\u06ff]/g, "<bdi>$&</bdi>");
+
+/** Minimal, safe Markdown: escape first, then paragraphs, bullet/numbered lists, **bold**, `code`. */
+function md(text) {
+  const inline = (s) => isolate(esc(s)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  const out = [];
+  let list = null;
+  const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    const bullet = line.match(/^[*-]\s+(.*)$/), num = line.match(/^\d+[.)]\s+(.*)$/);
+    if (bullet || num) {
+      const kind = bullet ? "ul" : "ol";
+      if (list !== kind) { close(); out.push(`<${kind}>`); list = kind; }
+      out.push(`<li>${inline((bullet || num)[1])}</li>`);
+    } else if (!line) {
+      close();
+    } else {
+      close();
+      out.push(`<p>${inline(line.replace(/^#+\s*/, ""))}</p>`);
+    }
+  }
+  close();
+  return out.join("");
+}
+
+const chat = { messages: [], busy: false };
+
+function sourceLabel(s) {
+  const a = s.args || {};
+  const range = a.start_date || a.current_start
+    ? ` (${day(a.start_date || a.current_start)} to ${day(a.end_date || a.current_end || a.start_date || a.current_start)})` : "";
+  return `${s.label}${range}`;
+}
+
+function renderArtifact(container, art) {
+  const box = document.createElement("figure");
+  box.className = "artifact";
+  box.innerHTML = `<figcaption>${esc(art.title)}${art.forecast ? ' <span class="tag forecast">Forecast</span>' : ""}</figcaption>`;
+  container.appendChild(box);
+  if (art.kind === "table") {
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    box.appendChild(wrap);
+    table(wrap, art.columns.map((c) => ({
+      key: c.key, label: c.label, num: c.num, ar: !c.num,
+      fmt: (v) => (typeof v === "number" ? (c.label.includes("%") ? pct(v) : fmt2(v)) : v === true ? "Yes" : v === false ? "No" : esc(v ?? "\u2013")),
+    })), art.rows);
+  } else if (art.kind === "bar") {
+    const el = document.createElement("div");
+    el.className = "chart small";
+    box.appendChild(el);
+    const color = cssVar(art.forecast ? "--s2" : "--s1");
+    barChart(el, art.points, {
+      label: (r) => r.label, height: 180,
+      series: [{ key: "value", label: art.value_label, color }],
+      ariaLabel: art.title,
+      tipHtml: (r) => `<b>${esc(r.label)}</b><br>${esc(art.value_label)} ${fmt2(r.value)}`,
+    });
+    dataTable(el, [{ key: "label", label: "" }, { key: "value", label: art.value_label, num: true, fmt: fmt2 }], art.points);
+  }
+}
+
+function addMessage(role, content, extra = {}) {
+  const log = $("#chat-log");
+  const el = document.createElement("div");
+  el.className = `msg ${role}`;
+  if (role === "user") {
+    el.innerHTML = `<p dir="${textDir(content)}">${esc(content)}</p>`;
+  } else if (role === "error") {
+    el.innerHTML = `<p>${esc(content)}</p>`;
+  } else {
+    el.innerHTML = `<div class="msg-body" dir="${textDir(content)}">${md(content)}</div>`;
+    if (extra.sources?.length) {
+      const src = document.createElement("p");
+      src.className = "sources";
+      src.innerHTML = `Based on: ${extra.sources.map((s) => `<span class="tag${s.ok ? "" : " err"}">${esc(sourceLabel(s))}</span>`).join(" ")}`;
+      el.appendChild(src);
+    } else if (role === "assistant") {
+      const src = document.createElement("p");
+      src.className = "sources";
+      src.textContent = "No data was looked up for this answer.";
+      el.appendChild(src);
+    }
+  }
+  log.appendChild(el);
+  for (const art of extra.artifacts || []) renderArtifact(el, art);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+
+function resetChat() {
+  chat.messages = [];
+  $("#chat-log").innerHTML = `<div class="msg intro"><p>Ask anything about the business. Try one of these to start:</p></div>`;
+  $("#chat-suggest").hidden = false;
+}
+
+async function ask(question) {
+  question = question.trim();
+  if (!question || chat.busy) return;
+  chat.busy = true;
+  $("#chat-send").disabled = true;
+  $("#chat-suggest").hidden = true;
+  $("#chat-input").value = "";
+  addMessage("user", question);
+  chat.messages.push({ role: "user", content: question });
+  const pending = addMessage("pending", "");
+  pending.innerHTML = '<p class="muted">Looking at your data\u2026</p>';
+  try {
+    const r = await api("/ai/chat", {}, { messages: chat.messages });
+    pending.remove();
+    addMessage("assistant", r.answer, r);
+    chat.messages.push({ role: "assistant", content: r.answer });
+  } catch (e) {
+    pending.remove();
+    chat.messages.pop();
+    addMessage("error", e.status === 503 ? e.message : `The assistant couldn't answer. ${e.message}`);
+  } finally {
+    chat.busy = false;
+    $("#chat-send").disabled = false;
+    $("#chat-input").focus();
+  }
+}
+
+const URGENCY = { high: ["high", "High"], medium: ["medium", "Medium"], low: ["low", "Low"], info: ["low", "Info"] };
+const KIND = { fact: "Fact", forecast: "Forecast", gap: "Data gap" };
+const CONF = { high: "High confidence", medium: "Medium confidence", low: "Low confidence", insufficient: "Not enough data" };
+
+function renderInsights(data) {
+  $("#insight-list").innerHTML = data.insights.map((i) => `
+    <li>
+      <div class="insight-head">${sev(...URGENCY[i.urgency])}<span class="tag ${i.kind}">${KIND[i.kind]}</span><span class="tag">${CONF[i.confidence]}</span></div>
+      <p class="insight-title">${isolate(esc(i.title))}</p>
+      <p class="insight-text">${isolate(esc(i.detected))}</p>
+      <details>
+        <summary>Why it matters and what to do</summary>
+        <p>${esc(i.why_it_matters)}</p>
+        <p><b>What to do:</b> ${esc(i.action)}</p>
+        <p class="muted">${Object.entries(i.evidence).map(([k, v]) => `${esc(k.replace(/_/g, " "))}: ${esc(Array.isArray(v) ? v.join(", ") : typeof v === "number" ? fmt2(v) : v)}`).join("; ")}</p>
+      </details>
+      <button type="button" class="link" data-ask="${esc(`Explain this finding and what I should do: ${i.title}`)}">Ask the assistant about this</button>
+    </li>`).join("");
+  $("#insight-list").querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
+}
+
+loaders.assistant = async () => {
+  $("#chat-suggest").innerHTML = SUGGESTIONS.map((q) => `<button type="button" class="chip" dir="auto">${esc(q)}</button>`).join("");
+  $("#chat-suggest").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
+  $("#chat-form").addEventListener("submit", (e) => { e.preventDefault(); ask($("#chat-input").value); });
+  $("#chat-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask($("#chat-input").value); }
+  });
+  $("#chat-new").addEventListener("click", resetChat);
+  $("#brief-btn").addEventListener("click", async () => {
+    const out = $("#brief-out"), btn = $("#brief-btn");
+    btn.disabled = true;
+    out.hidden = false;
+    out.innerHTML = '<p class="muted">Writing a summary\u2026</p>';
+    try {
+      const r = await api("/ai/insights/summary", {}, { lang: $("#brief-lang").value });
+      out.innerHTML = `<p class="brief-label">AI summary of the findings below</p>${md(r.summary)}`;
+      out.dir = textDir(r.summary);
+    } catch (e) {
+      out.innerHTML = `<p>${esc(e.message)}</p>`;
+    } finally { btn.disabled = false; }
+  });
+  resetChat();
+  const [status, insights] = await Promise.all([api("/ai/status"), api("/ai/insights")]);
+  renderInsights(insights);
+  if (!status.configured) {
+    const setup = $("#ai-setup");
+    setup.hidden = false;
+    setup.innerHTML = `${ICONS.warning}<div><p><b>The assistant needs a Gemini API key.</b></p><p>Add <code>GEMINI_API_KEY=your-key</code> to the <code>.env</code> file in the project folder, then reload this page. The insights on the right work without it.</p></div>`;
+    $("#chat-input").disabled = true;
+    $("#chat-send").disabled = true;
+    $("#brief-btn").disabled = true;
+    $("#chat-suggest").querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  }
+};
 
 /* ------------------------------------------------------------------ detail dialog */
 

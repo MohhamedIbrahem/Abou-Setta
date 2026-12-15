@@ -261,6 +261,21 @@ KPIs: **Revenue, Orders, AOV, Return Rate, Net After Expenses**.
 
 ---
 
+### Phase 11 — AI Business Intelligence Assistant (Gemini)
+القاعدة الأساسية: الأرقام كلها من الكود الإحصائي الموجود، و Gemini بيفهم السؤال ويشرح النتايج بس — مش بيطلع أرقام من عنده.
+- [x] T11.1 إعدادات Gemini: `.env` (git-ignored) و `.env.example` — `GEMINI_API_KEY` و `GEMINI_MODEL=gemini-3.1-flash-lite`
+- [x] T11.2 `src/ai/insights.py`: insights استباقية من غير LLM — مقارنة الأسبوع والشهر (like-for-like)، اتجاه الطلب على الأصناف، المخزون الزيادة/الناقص، سلوك العملاء (مين متأخر، مين بيزود)، الشذوذ، الخصومات، والـ gaps. كل insight فيه: اللي اتلاقى، ليه مهم، الدليل، الإجراء، الأولوية، الثقة، ونوعه (fact / forecast / gap)
+- [x] T11.3 `src/ai/tools.py`: ‏23 أداة read-only فوق الـ analytics الموجودة (مفيش أي أداة بتكتب) + الجداول والـ charts بتتبني من ناتج الأدوات
+- [x] T11.4 `src/ai/assistant.py`: الـ chat بـ function calling، بيحافظ على سياق المحادثة، بيرد بنفس لغة السؤال (عربي/إنجليزي)، وبيقول صراحة لما الداتا مش كفاية
+- [x] T11.5 Endpoints: `GET /ai/status`، `GET /ai/insights`، `POST /ai/insights/summary`، `POST /ai/chat`
+- [x] T11.6 التوصيات الموجودة اتزود عليها `detected` و `why_it_matters` (من غير ما نعمل نظام توصيات جديد)
+- [x] T11.7 UI: صفحة Assistant (محادثة + أسئلة مقترحة + insights + ملخص AI) بنفس الـ design
+- [x] T11.8 `tests/test_ai.py`: الـ insights والأدوات والـ chat بـ fake client (من غير network ولا key)
+
+**Deliverable:** `src/ai/` + `routers/ai.py` + صفحة Assistant + `tests/test_ai.py`
+
+---
+
 ## 4. Testing Plan (pytest)
 
 Tests صغيرة وعملية — على fixtures صغيرة مكتوبة باليد، مش على الـ JSON كله (ما عدا smoke test).

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -579,6 +579,8 @@ class RecommendationItem(BaseModel):
     priority: Literal["high", "medium", "low"]
     area: str
     title: str
+    detected: str | None = None
+    why_it_matters: str | None = None
     evidence: dict[str, float | int | str | bool | None]
     action: str
 
@@ -589,3 +591,68 @@ class RecommendationsResponse(BaseModel):
     count: int
     recommendations: list[RecommendationItem]
     caveats: list[str]
+
+
+# ---------------------------------------------------------------- AI assistant
+
+
+class AIStatus(BaseModel):
+    """Whether the Gemini assistant is configured (the key itself is never returned)."""
+
+    configured: bool
+    model: str
+
+
+class Insight(BaseModel):
+    """One proactive finding, computed from the data (no LLM)."""
+
+    id: str
+    area: str
+    title: str
+    detected: str
+    why_it_matters: str
+    evidence: dict[str, Any]
+    action: str
+    urgency: Literal["high", "medium", "low", "info"]
+    confidence: Literal["high", "medium", "low", "insufficient"]
+    kind: Literal["fact", "forecast", "gap"]
+
+
+class InsightsResponse(BaseModel):
+    as_of: str | None
+    data_range: list[str] | None
+    insights: list[Insight]
+
+
+class InsightsSummaryRequest(BaseModel):
+    lang: Literal["en", "ar"] = "en"
+
+
+class InsightsSummaryResponse(BaseModel):
+    summary: str
+    as_of: str | None
+    model: str
+    lang: str
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=60)
+
+
+class ChatSource(BaseModel):
+    tool: str
+    label: str
+    args: dict[str, Any]
+    ok: bool
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    sources: list[ChatSource]
+    artifacts: list[dict[str, Any]]
+    model: str

@@ -13,6 +13,7 @@ from src.analytics.kpis import BranchNotFoundError
 from src.analytics.rfm import CustomerNotFoundError
 from src.analytics.suppliers import SupplierNotFoundError
 from src.api.db import get_db_path, open_readonly_connection
+from src.api.routers.ai import router as ai_router
 from src.api.routers.alerts import router as alerts_router
 from src.api.routers.customers import router as customers_router
 from src.api.routers.forecast import router as forecast_router
@@ -90,6 +91,7 @@ app.include_router(customers_router)
 app.include_router(suppliers_router)
 app.include_router(forecast_router)
 app.include_router(alerts_router)
+app.include_router(ai_router)
 
 
 @app.get("/", include_in_schema=False)

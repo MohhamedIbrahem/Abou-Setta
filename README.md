@@ -151,6 +151,38 @@ dependencies. It reads the endpoints below and has five views:
 
 Each chart has a "Show as table" view. Light and dark mode follow the system setting.
 
+## AI assistant (Gemini)
+
+The **Assistant** tab answers questions about the business in English or Arabic, keeps the conversation
+context for follow-ups, and lists proactive **insights**. Each insight says what was found, why it matters, the
+evidence, the action, how urgent it is, how confident the data allows us to be, and whether it is a fact, a
+forecast or a data gap.
+
+How it stays grounded: Gemini only understands the question and explains results. Every number comes from the
+existing analytics through read-only tools (`src/ai/tools.py`). The tables and charts under an answer are built
+from that tool output, not from the model's text, and each answer lists the data it was **based on**. Forecasts
+and anomalies come from the statistical code in `src/analytics/`, and insights come from `src/ai/insights.py`,
+which uses no LLM. The assistant has no write tools, so it can't change records.
+
+Setup:
+
+```powershell
+copy .env.example .env      # then put your key in .env: GEMINI_API_KEY=...
+```
+
+Get a key at https://aistudio.google.com/apikey. `GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`. The
+key is read from `.env` on each request and is never sent to the browser. Without a key, the insights and the
+rest of the dashboard still work; only chat and the AI summary are disabled.
+
+Privacy: questions and the analytics results needed to answer them, including customer and supplier names,
+are sent to Google's Gemini API.
+
+AI endpoints: `GET /ai/status`, `GET /ai/insights`, `POST /ai/insights/summary`, `POST /ai/chat`
+(send the whole conversation each time; the server keeps no state).
+
+If you edit Python files while the server runs, use `uvicorn src.api.main:app --reload --reload-dir src`
+so the reloader doesn't watch `.venv`.
+
 Endpoints:
 
 - Phase 5: `GET /health`, `GET /kpis/summary`, `GET /sales/trend`, `GET /sales/by-branch`, `GET /sales/top-products`

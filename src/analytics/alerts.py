@@ -409,6 +409,8 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         {
             "id": "R1", "priority": "high", "area": "data_capture",
             "title": "Link every invoice line to a catalog product",
+            "detected": 'Every invoice line is typed by hand with no link to a product.',
+            "why_it_matters": 'Without the link, sales per product, stock deduction on sale and restock planning only work for the few items whose names happen to match.',
             "evidence": {
                 "scope": "all invoice line items (sales and purchase documents)",
                 "items": raw and raw["items"],
@@ -422,6 +424,8 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         {
             "id": "R2", "priority": "high", "area": "data_capture",
             "title": "Capture cost at the time of sale",
+            "detected": 'No invoice line records what the item cost.',
+            "why_it_matters": 'Gross profit, margins and below-cost sales cannot be measured at all.',
             "evidence": {
                 "scope": "all invoice line items (sales and purchase documents)",
                 "items": raw and raw["items"],
@@ -434,6 +438,8 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         {
             "id": "R3", "priority": "high", "area": "commercial_risk",
             "title": "Reduce dependence on a single customer",
+            "detected": 'One customer accounts for most of the revenue.',
+            "why_it_matters": 'If this customer slows down or leaves, most of the sales go with them.',
             "evidence": {
                 "top_customer_key": top["customers"][0]["customer_key"] if top["customers"] else None,
                 "top_customer_revenue": top["customers"][0]["monetary"] if top["customers"] else None,
@@ -446,6 +452,8 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         {
             "id": "R4", "priority": "medium", "area": "data_capture",
             "title": "Require a branch on every sales invoice",
+            "detected": 'A large share of sales invoices has no branch.',
+            "why_it_matters": 'Branch comparisons are distorted while this much revenue is unassigned.',
             "evidence": {
                 "unassigned_invoices": branch["unassigned_orders"],
                 "invoices": branch["total_orders"],
@@ -458,6 +466,8 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         {
             "id": "R5", "priority": "medium", "area": "data_capture",
             "title": "Record the sales rep on each invoice",
+            "detected": 'No sales invoice records which sales rep made the sale.',
+            "why_it_matters": 'Rep performance and commissions cannot be analysed.',
             "evidence": {
                 "scope": "non-cancelled customer sales invoices",
                 "invoices": raw and raw["sales_invoices"],
@@ -470,6 +480,8 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         {
             "id": "R6", "priority": "medium", "area": "inventory",
             "title": "Set real reorder thresholds (lowStock)",
+            "detected": 'No product has a reorder threshold configured.',
+            "why_it_matters": "Low-stock alerts depend on an assumed number of cover days instead of the business's own limits.",
             "evidence": {
                 "products": low[1] if low else None,
                 "products_with_low_stock_unset": low[0] if low else None,
@@ -480,6 +492,8 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         {
             "id": "R7", "priority": "low", "area": "data_quality",
             "title": "Fix supplier contact data",
+            "detected": 'Most suppliers have a placeholder or invalid phone number.',
+            "why_it_matters": 'Suppliers with large balances may be hard to reach to settle or reorder.',
             "evidence": {
                 "suppliers": int(phones[1] or 0),
                 "suppliers_with_valid_phone": int(phones[0] or 0),

@@ -9,6 +9,10 @@ scikit-learn>=1.4
 fastapi>=0.115
 uvicorn[standard]>=0.30
 
+# AI assistant (Google Gemini) and .env loading
+google-genai>=1.0
+python-dotenv>=1.0
+
 # Notebooks (exploration and charts during the audit)
 jupyter>=1.1
 ipykernel>=6.29
