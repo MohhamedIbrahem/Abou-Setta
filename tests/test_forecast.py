@@ -168,3 +168,29 @@ def test_single_day_forecast_has_null_r2_not_nan() -> None:
         conn.close()
     assert r["trend"]["r2"] is None
     assert len(r["forecast"]) == 3
+
+
+# ---------------------------------------------------------------- audit fixes: backtest and weekday reliability
+
+
+def test_backtest_ranks_trend_against_simple_baselines() -> None:
+    from src.analytics.forecast import backtest
+
+    days = pd.date_range("2026-01-01", periods=60, freq="D")
+    rising = pd.DataFrame({"date": days, "revenue": np.arange(60, dtype=float) * 10.0})
+    bt = backtest(rising, horizon=7, min_train=28)
+    # A clean straight line: the trend must win, and the projection is usable.
+    assert bt["best_method"] == "linear_trend" and bt["trend_beats_baselines"] is True
+    assert bt["origins"] == 60 - 28 - 7 + 1
+
+
+def test_real_forecast_is_not_usable_and_weekdays_not_reliable(warehouse: sqlite3.Connection) -> None:
+    from src.analytics.forecast import get_sales_forecast, get_weekday_pattern
+
+    mq = get_sales_forecast(warehouse, days=7)["model_quality"]
+    # Measured: the trend line had the worst rolling error of the 5 methods, so no projection is offered.
+    assert mq["projection_usable"] is False
+    assert mq["backtest"]["trend_rank"] == mq["backtest"]["methods_compared"] == 5
+    assert mq["backtest"]["origins"] == 36
+    wd = get_weekday_pattern(warehouse)
+    assert wd["reliable"] is False and wd["min_active_days_per_weekday"] == 2

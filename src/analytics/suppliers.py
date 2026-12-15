@@ -156,8 +156,15 @@ def get_supplier_ranking(
     conn: sqlite3.Connection,
     include_inactive: bool = False,
     backup_path: str | Path | None = None,
+    sort_by: str = "purchases",
 ) -> dict[str, Any]:
-    """T7.2: Rank vendors by purchase volume with document count, ledger balance and channel."""
+    """T7.2: Rank vendors by purchase volume (or by |ledger balance|) with documents, balance and channel.
+
+    Vendors with ledger entries but no purchase documents are listed by default: they carry some of the largest
+    balances. include_inactive adds vendors with neither purchases nor ledger entries.
+    """
+    if sort_by not in ("purchases", "balance"):
+        raise ValueError("sort_by must be 'purchases' or 'balance'")
     vendors = pd.read_sql_query(
         "SELECT supplier_key, supplier_name, type, phone FROM Dim_Supplier", conn
     )
@@ -176,7 +183,8 @@ def get_supplier_ranking(
     for v in vendors.to_dict(orient="records"):
         key = str(v["supplier_key"])
         active = key in line_by_vendor.index
-        if not active and not include_inactive:
+        in_ledger = ledger_by_vendor is not None and key in ledger_by_vendor.index
+        if not active and not in_ledger and not include_inactive:
             continue
         row: dict[str, Any] = {
             "supplier_id": key,
@@ -207,7 +215,10 @@ def get_supplier_ranking(
                 row["balance_direction"] = _balance_direction(row["ledger_balance"])
         rows.append(row)
 
-    rows.sort(key=lambda r: (-r["purchase_amount"], r["supplier_id"]))
+    if sort_by == "balance":
+        rows.sort(key=lambda r: (-abs(r["ledger_balance"] or 0.0), r["supplier_id"]))
+    else:
+        rows.sort(key=lambda r: (-r["purchase_amount"], -abs(r["ledger_balance"] or 0.0), r["supplier_id"]))
     for rank, r in enumerate(rows, start=1):
         r["rank"] = rank
 
@@ -245,6 +256,8 @@ def get_supplier_ranking(
         "vendors_total": int(len(vendors)),
         "vendors_with_transactions": len(active_vendors),
         "vendors_without_transactions": int(len(vendors)) - len(active_vendors),
+        "vendors_ledger_only": sum(1 for r in rows if r["purchase_amount"] == 0.0 and (r["ledger_entries"] or 0) > 0),
+        "sort_by": sort_by,
         "channel_overlap_vendors": len(channel_sets["supplier_purchase"] & channel_sets["importer_invoice"]),
         "valid_phone_count": int(sum(bool(str(p or "").strip()) for p in vendors["phone"])),
         "combined_line_amount": round(float(lines["line_amount"].sum()), 2),

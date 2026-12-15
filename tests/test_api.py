@@ -177,7 +177,10 @@ def test_supplier_ranking_endpoint() -> None:
     assert resp.status_code == 200
     parsed = SupplierRankingResponse.model_validate(resp.json())
     assert parsed.vendors_with_transactions == 60
-    assert len(parsed.vendors) == 60
+    assert len(parsed.vendors) == 104
+    by_balance = client.get("/suppliers/ranking", params={"sort_by": "balance"}).json()["vendors"]
+    assert [v["ledger_balance"] for v in by_balance[:3]] == [-401349.0, -401130.0, -329786.0]
+    assert client.get("/suppliers/ranking", params={"sort_by": "nope"}).status_code == 422
 
 
 def test_supplier_purchase_trend_endpoint() -> None:

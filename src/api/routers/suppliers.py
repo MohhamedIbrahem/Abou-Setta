@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 
@@ -16,11 +16,15 @@ router = APIRouter(prefix="/suppliers", tags=["Suppliers"])
 
 @router.get("/ranking", response_model=SupplierRankingResponse)
 def read_supplier_ranking(
-    include_inactive: bool = Query(default=False, description="Also list vendors with no transactions"),
+    include_inactive: bool = Query(
+        default=False, description="Also list vendors with neither purchases nor ledger entries"),
+    sort_by: Literal["purchases", "balance"] = Query(
+        default="purchases", description="Rank by purchase amount or by absolute ledger balance"),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> dict[str, Any]:
-    """Rank vendors by purchase volume with document count, ledger balance and channel."""
-    return get_supplier_ranking(conn, include_inactive=include_inactive)
+    """Rank vendors by purchase volume (or ledger balance) with document count, ledger balance and channel.
+    Vendors that only have ledger entries are included by default."""
+    return get_supplier_ranking(conn, include_inactive=include_inactive, sort_by=sort_by)
 
 
 @router.get("/purchase-trend", response_model=PurchaseTrendResponse)

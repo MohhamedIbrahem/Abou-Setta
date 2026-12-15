@@ -299,3 +299,55 @@ def get_customer_detail(
         "purchases": purchases,
         "caveats": caveats,
     }
+
+
+DOMINANT_ACCOUNT_SHARE_PCT = 75.0
+DOMINANT_ACCOUNT_MIN_INVOICES = 20
+
+
+def dominant_history_account(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """Does one customer account hold most of the early sales history?
+
+    "Early" = invoices dated before the median customer's first purchase. When one account holds most of those
+    invoices, it is likely a shared (cash / walk-in) account or a back-filled history rather than one real buyer,
+    and concentration, segments and trends that depend on it should be read with care.
+    """
+    rows = conn.execute(
+        """
+        SELECT i.customer_key, c.customer_name, d.date, i.total
+        FROM Fact_Sales_Invoice AS i
+        JOIN Dim_Date AS d ON i.date_key = d.date_key
+        LEFT JOIN Dim_Customer AS c ON i.customer_key = c.customer_key
+        """
+    ).fetchall()
+    if not rows:
+        return None
+    first: dict[str, str] = {}
+    for key, _, d, _ in rows:
+        first[key] = min(first.get(key, d), d)
+    firsts = sorted(first.values())
+    cutoff = firsts[len(firsts) // 2]
+    early = [r for r in rows if r[2] < cutoff]
+    if not early:
+        return None
+    counts: dict[str, list[Any]] = {}
+    for key, name, _, total in early:
+        c = counts.setdefault(key, [name, 0, 0.0])
+        c[1] += 1
+        c[2] += float(total or 0.0)
+    key, (name, n, rev) = max(counts.items(), key=lambda kv: kv[1][1])
+    early_rev = sum(float(r[3] or 0.0) for r in early)
+    share = round(n / len(early) * 100.0, 1)
+    return {
+        "customer_key": key,
+        "customer_name": name,
+        "early_cutoff": cutoff,
+        "early_invoices": len(early),
+        "account_early_invoices": n,
+        "account_early_share_pct": share,
+        "account_early_revenue": round(rev, 2),
+        "early_revenue": round(early_rev, 2),
+        "flagged": share >= DOMINANT_ACCOUNT_SHARE_PCT and n >= DOMINANT_ACCOUNT_MIN_INVOICES,
+        "rule": f"one account holds >= {DOMINANT_ACCOUNT_SHARE_PCT:g}% (and >= {DOMINANT_ACCOUNT_MIN_INVOICES}) of "
+                "the invoices dated before the median customer's first purchase",
+    }

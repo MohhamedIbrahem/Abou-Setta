@@ -36,7 +36,11 @@ class KPISummaryResponse(BaseModel):
     net_after_expenses: float | None = None
     wow_growth: float | None = Field(
         default=None,
-        description="Week-over-week revenue growth percentage comparing last two ISO weeks with sales.",
+        description="Revenue growth (%) of the last 7 days of the selection vs the 7 days before. Null when the "
+        "previous 7 days had no sales or fall outside the selection.",
+    )
+    wow_basis: dict[str, Any] | None = Field(
+        default=None, description="The two 7-day windows and their revenue behind wow_growth."
     )
     gross_profit: float | None = Field(
         default=None,
@@ -79,6 +83,8 @@ class BranchSalesItem(BaseModel):
     revenue: float
     aov: float | None = None
     revenue_share_pct: float
+    share_of_assigned_pct: float | None = Field(
+        default=None, description="Share of the revenue that has a branch (null for Unassigned).")
     is_unassigned: bool
 
 
@@ -118,6 +124,8 @@ class TopProductsResponse(BaseModel):
     branch_id: str | None = None
     catalog_coverage_pct: float | None = None
     excluded_amount_only_sales: float
+    excluded_non_product_lines: int = 0
+    excluded_non_product_sales: float = 0.0
     products: list[TopProductItem]
     caveat: str
 
@@ -276,6 +284,9 @@ class SupplierRankingResponse(BaseModel):
     vendors_total: int
     vendors_with_transactions: int
     vendors_without_transactions: int
+    vendors_ledger_only: int = Field(
+        default=0, description="Listed vendors with ledger entries but no purchase documents.")
+    sort_by: Literal["purchases", "balance"] = "purchases"
     channel_overlap_vendors: int
     valid_phone_count: int
     combined_line_amount: float
@@ -400,6 +411,10 @@ class ModelQuality(BaseModel):
     """How much the forecast can be trusted (it cannot, on this data)."""
 
     reliable: bool
+    projection_usable: bool = Field(
+        default=False, description="True only when the trend beats every simple baseline in the backtest.")
+    backtest: dict[str, Any] | None = Field(
+        default=None, description="Rolling-origin backtest: MAE per method, rank of the trend, best method.")
     basis: str
     history_days: int
     active_days: int
@@ -446,6 +461,8 @@ class WeekdayPatternResponse(BaseModel):
 
     history_start: str | None = None
     history_end: str | None = None
+    reliable: bool = False
+    min_active_days_per_weekday: int | None = None
     basis: str
     equal_weekday_counts: bool
     highest_weekday: str | None = None
@@ -601,6 +618,7 @@ class AIStatus(BaseModel):
 
     configured: bool
     model: str
+    fallback_model: str | None = None
 
 
 class Insight(BaseModel):
@@ -638,6 +656,9 @@ class InsightsSummaryResponse(BaseModel):
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=8000)
+    facts: str | None = Field(
+        default=None, max_length=4000,
+        description="For assistant messages: the 'facts' returned with that answer, sent back for follow-ups.")
 
 
 class ChatRequest(BaseModel):
@@ -656,3 +677,5 @@ class ChatResponse(BaseModel):
     sources: list[ChatSource]
     artifacts: list[dict[str, Any]]
     model: str
+    facts: str | None = Field(
+        default=None, description="Compact data behind the answer. Send it back on this message for follow-ups.")

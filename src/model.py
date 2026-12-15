@@ -509,6 +509,23 @@ def build_star_schema(
     }
 
 
+# Indexes on the join and filter keys the API uses (date, customer, store, product, supplier).
+WAREHOUSE_INDEXES: dict[str, tuple[str, str]] = {
+    "ix_fsi_date": ("Fact_Sales_Invoice", "date_key"),
+    "ix_fsi_customer": ("Fact_Sales_Invoice", "customer_key"),
+    "ix_fsi_store": ("Fact_Sales_Invoice", "store_key"),
+    "ix_fs_date": ("Fact_Sales", "date_key"),
+    "ix_fs_invoice": ("Fact_Sales", "invoice_key"),
+    "ix_fs_product": ("Fact_Sales", "product_key"),
+    "ix_fp_date": ("Fact_Purchases", "date_key"),
+    "ix_fp_supplier": ("Fact_Purchases", "supplier_key"),
+}
+
+
+def _existing_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table_name})")}
+
+
 def load_star_schema_sqlite(
     tables: dict[str, pd.DataFrame],
     db_path: str | Path,
@@ -528,6 +545,9 @@ def load_star_schema_sqlite(
         for view_name, view_sql in WAREHOUSE_VIEWS.items():
             conn.execute(f"DROP VIEW IF EXISTS {view_name}")
             conn.execute(f"CREATE VIEW {view_name} AS {view_sql}")
+        for index_name, (table_name, columns) in WAREHOUSE_INDEXES.items():
+            if columns in _existing_columns(conn, table_name):
+                conn.execute(f"CREATE INDEX IF NOT EXISTS {index_name} ON {table_name} ({columns})")
         conn.commit()
     finally:
         conn.close()

@@ -41,7 +41,9 @@ def test_vendor_population_anchors(ranking: dict) -> None:
     assert ranking["channel_overlap_vendors"] == 0
     assert ranking["vendors_with_transactions"] == 60
     assert ranking["vendors_without_transactions"] == 46
-    assert len(ranking["vendors"]) == 60
+    # Default list: 60 vendors with documents + 44 with only ledger entries (some of the largest balances).
+    assert ranking["vendors_ledger_only"] == 44
+    assert len(ranking["vendors"]) == 104
     assert ranking["valid_phone_count"] == 15
 
 
@@ -89,7 +91,7 @@ def test_data_entry_lag_is_labelled_and_matches_measurement(ranking: dict) -> No
 def test_ranking_order_and_ledger(ranking: dict) -> None:
     amounts = [v["purchase_amount"] for v in ranking["vendors"]]
     assert amounts == sorted(amounts, reverse=True)
-    assert [v["rank"] for v in ranking["vendors"]] == list(range(1, 61))
+    assert [v["rank"] for v in ranking["vendors"]] == list(range(1, 105))
     assert sum(v["document_count"] for v in ranking["vendors"]) == 72 + 219
     # Ledger: 302 rows across 94 distinct partyIds (96 partyType/partyId pairs).
     assert ranking["ledger_parties"] == 94

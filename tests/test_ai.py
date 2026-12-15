@@ -66,7 +66,14 @@ def test_insights_are_complete_and_labelled(warehouse: sqlite3.Connection) -> No
         assert i["detected"] and i["why_it_matters"] and i["action"] and i["evidence"]
     assert ids["customer_concentration"]["urgency"] == "high"
     assert ids["customer_concentration"]["evidence"]["share_pct"] == pytest.approx(59.92, abs=0.01)
-    assert ids["forecast_sales"]["kind"] == "forecast" and ids["forecast_sales"]["evidence"]["reliable"] is False
+    # The trend ranked last in the backtest: no projected total is offered.
+    fs = ids["forecast_sales"]
+    assert fs["kind"] == "gap" and fs["evidence"]["projection_usable"] is False and "forecast_total" not in fs["evidence"]
+    assert ids["shared_account"]["evidence"]["account_early_invoices"] == 48
+    assert ids["customer_concentration"]["confidence"] == "low"
+    # Lump-sum lines such as a typed "total" are not products.
+    names = [x["item"] for x in ids.get("demand_rising", {}).get("evidence", {}).get("items", [])]
+    assert all(n.strip() not in ("\u0627\u0644\u0627\u062c\u0645\u0627\u0644\u064a",) for n in names)
     # 39 of 43 customers are under a week old: churn must be reported as not judgeable, not guessed.
     assert ids["churn_insufficient"]["kind"] == "gap" and ids["churn_insufficient"]["confidence"] == "insufficient"
     assert r["insights"][0]["urgency"] == "high"
@@ -139,7 +146,7 @@ def api() -> Iterator[TestClient]:
 
 def test_status_never_returns_the_key(api: TestClient) -> None:
     body = api.get("/ai/status").json()
-    assert set(body) == {"configured", "model"}
+    assert set(body) == {"configured", "model", "fallback_model"}
 
 
 def test_chat_without_key_is_503(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -186,3 +193,88 @@ def test_month_over_month_is_like_for_like(warehouse: sqlite3.Connection) -> Non
 def test_unequal_periods_are_flagged(warehouse: sqlite3.Connection) -> None:
     r = compare_periods(warehouse, "2026-12-01", "2026-12-10", "2026-11-01", "2026-11-30")
     assert r["like_for_like"] is False and "Not like-for-like" in r["note"]
+
+
+# ---------------------------------------------------------------- audit fixes: resilience, follow-ups, limits
+
+
+class _QuotaModels(FakeModels):
+    """Fails with a 429 on the first model it is asked for, then answers."""
+
+    def generate_content(self, model: str, contents, config) -> SimpleNamespace:  # noqa: ANN001
+        from google.genai import errors
+
+        self.calls.append({"model": model, "contents": contents, "config": config})
+        if model == "main-model":
+            raise errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+        return self.script.pop(0)
+
+
+def test_rate_limited_gemini_maps_to_http_429(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(assistant, "settings", lambda: {"api_key": "k", "model": "main-model", "fallback_model": ""})
+    app.dependency_overrides[get_ai_client] = lambda: SimpleNamespace(models=_QuotaModels([]))
+    r = api.post("/ai/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 429 and "quota" in r.json()["detail"].lower()
+
+
+def test_fallback_model_answers_when_main_is_rate_limited(warehouse: sqlite3.Connection,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(assistant, "settings",
+                        lambda: {"api_key": "k", "model": "main-model", "fallback_model": "backup-model"})
+    client = SimpleNamespace(models=_QuotaModels([_text("From the backup.")]))
+    out = assistant.chat(warehouse, [{"role": "user", "content": "hi"}], client=client)
+    assert out["answer"] == "From the backup." and out["model"] == "backup-model"
+
+
+def test_answer_facts_are_returned_and_fed_back_on_follow_ups(warehouse: sqlite3.Connection) -> None:
+    first = assistant.chat(warehouse, [{"role": "user", "content": "Top customers?"}],
+                           client=fake_client(_call("get_top_customers", {"limit": 3}), _text("Here they are.")))
+    assert first["facts"] and "get_top_customers" in first["facts"]
+    client = fake_client(_text("Follow-up."))
+    assistant.chat(warehouse, [{"role": "user", "content": "Top customers?"},
+                               {"role": "assistant", "content": first["answer"], "facts": first["facts"]},
+                               {"role": "user", "content": "How much did the second one spend?"}], client=client)
+    model_turn = client.models.calls[0]["contents"][1]
+    assert "[Data behind this answer:" in model_turn.parts[0].text
+
+
+def test_prompt_states_currency_and_forbids_tool_names(warehouse: sqlite3.Connection) -> None:
+    prompt = assistant.system_prompt(warehouse, "English")
+    assert "EGP" in prompt and "Never mention tool or function names" in prompt
+    assert "projection_usable" in prompt
+
+
+def test_supplier_tool_can_rank_by_balance(warehouse: sqlite3.Connection) -> None:
+    r = run_tool(warehouse, "get_supplier_ranking", {"limit": 3, "sort_by": "balance"})
+    assert [v["ledger_balance"] for v in r["vendors"]] == [-401349.0, -401130.0, -329786.0]
+
+
+def test_segment_tool_names_the_members(warehouse: sqlite3.Connection) -> None:
+    r = run_tool(warehouse, "get_customer_segments", {})
+    assert sum(len(v) for v in r["members"].values()) >= 20
+    assert all("customer_name" in m for v in r["members"].values() for m in v)
+
+
+def test_chat_rate_limit_returns_429(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.api import security
+
+    security.reset_rate_limit()
+    monkeypatch.setenv("ABOSETTA_AI_RATE_LIMIT", "2")
+    app.dependency_overrides[get_ai_client] = lambda: fake_client(_text("a"), _text("b"), _text("c"))
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+    assert api.post("/ai/chat", json=body).status_code == 200
+    assert api.post("/ai/chat", json=body).status_code == 200
+    r = api.post("/ai/chat", json=body)
+    assert r.status_code == 429 and "Retry-After" in r.headers
+    security.reset_rate_limit()
+
+
+def test_api_key_is_required_only_when_configured(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ABOSETTA_API_KEY", "")
+    assert api.get("/kpis/summary").status_code == 200
+    monkeypatch.setenv("ABOSETTA_API_KEY", "test-key")
+    assert api.get("/kpis/summary").status_code == 401
+    assert api.get("/kpis/summary", headers={"X-API-Key": "wrong"}).status_code == 401
+    assert api.get("/kpis/summary", headers={"X-API-Key": "test-key"}).status_code == 200
+    # The dashboard page and the health check stay reachable so the page can load and ask for the key.
+    assert api.get("/ui/").status_code == 200 and api.get("/health").status_code == 200

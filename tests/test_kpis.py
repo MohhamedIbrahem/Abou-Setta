@@ -185,8 +185,11 @@ def test_kpis_hand_built_fixture_aov_exclusions_and_filtering(tmp_path: Path) ->
         # Only R1 (partyType='customer' and C1 in Dim_Customer) qualifies; R2 (importer) and R3 (S1 not customer) excluded
         assert summary["return_rate"] == pytest.approx(5.0, abs=0.0001)
         assert summary["importer_refunds_excluded"] == pytest.approx(40.0, abs=0.01)
-        # W43 (200) vs W40 (100) skipping empty W41-W42 => +100.0%
-        assert summary["wow_growth"] == pytest.approx(100.0, abs=0.01)
+        # Last 7 days with data (Oct 14-20: 200) vs the 7 days before (Oct 7-13: no sales) => None, never a
+        # comparison against an older, non-adjacent week.
+        assert summary["wow_growth"] is None
+        assert summary["wow_basis"]["current_window"] == ["2026-10-14", "2026-10-20"]
+        assert summary["wow_basis"]["previous_revenue"] == 0.0
         assert summary["gross_profit"] is None
         assert summary["conversion_rate"] is None
 
@@ -244,7 +247,10 @@ def test_real_warehouse_verified_kpi_anchors_and_breakdowns() -> None:
         assert summary["return_rate"] != pytest.approx(0.4128, abs=0.001)
         assert summary["importer_refunds_excluded"] == pytest.approx(1100.00, abs=0.01)
         assert summary["net_after_expenses"] == pytest.approx(176037.00, abs=0.01)
-        assert summary["wow_growth"] == pytest.approx(57.08, abs=0.01)
+        # Dec 4-10 (98,257) vs Nov 27 - Dec 3 (11,825): one definition for the KPI tile, the AI and insights.
+        assert summary["wow_growth"] == pytest.approx(730.93, abs=0.01)
+        assert summary["wow_basis"]["current_window"] == ["2026-12-04", "2026-12-10"]
+        assert summary["wow_basis"]["previous_window"] == ["2026-11-27", "2026-12-03"]
         assert summary["gross_profit"] is None
         assert summary["conversion_rate"] is None
 
@@ -257,9 +263,12 @@ def test_real_warehouse_verified_kpi_anchors_and_breakdowns() -> None:
         assert "12.7%" in caveats_text
         assert "expenses" in caveats_text
 
-        # Non-contiguous weeks check: up to W43, only W40 (1400) and W43 (9310) exist
+        # Non-adjacent weeks are not compared: up to Oct 25 the 7 days before the last week have no sales.
         w40_w43 = get_kpi_summary(conn, start_date="2026-10-02", end_date="2026-10-25")
-        assert w40_w43["wow_growth"] == pytest.approx(565.0, abs=0.01)
+        assert w40_w43["wow_growth"] is None
+        # November: Nov 24-30 vs Nov 17-23.
+        nov = get_kpi_summary(conn, start_date="2026-11-01", end_date="2026-11-30")
+        assert nov["wow_growth"] == pytest.approx(53.21, abs=0.01)
 
         # Weekly trend matches exact ISO weeks present
         weekly = get_sales_trend(conn, freq="week")
@@ -303,5 +312,33 @@ def test_real_warehouse_verified_kpi_anchors_and_breakdowns() -> None:
         assert all(p["product_key"] != "AMOUNT-ONLY" for p in top["products"])
         assert top["excluded_amount_only_sales"] == pytest.approx(102570.00, abs=0.01)
         assert top["catalog_coverage_pct"] == pytest.approx(12.7, abs=0.1)
+    finally:
+        conn.close()
+
+
+def test_top_products_leave_out_lump_sum_lines() -> None:
+    from src.analytics.kpis import get_top_products, non_product_keys
+
+    conn = open_readonly_connection(DEFAULT_DB_PATH)
+    try:
+        assert len(non_product_keys(conn)) >= 1
+        top = get_top_products(conn, limit=200)
+        assert top["excluded_non_product_lines"] == 1
+        assert top["excluded_non_product_sales"] == pytest.approx(10000.0, abs=0.01)
+        names = {p["product_name"].strip() for p in top["products"]}
+        assert "الاجمالي" not in names
+    finally:
+        conn.close()
+
+
+def test_branch_rows_carry_share_of_assigned_revenue() -> None:
+    from src.analytics.kpis import get_sales_by_branch
+
+    conn = open_readonly_connection(DEFAULT_DB_PATH)
+    try:
+        rows = get_sales_by_branch(conn)["branches"]
+        assigned = [r for r in rows if r["share_of_assigned_pct"] is not None]
+        assert sum(r["share_of_assigned_pct"] for r in assigned) == pytest.approx(100.0, abs=0.1)
+        assert all(r["share_of_assigned_pct"] is None for r in rows if r["branch_id"] == UNKNOWN_STORE_KEY)
     finally:
         conn.close()

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -104,13 +105,75 @@ def evaluate_model(y: np.ndarray, holdout: int = EVAL_HOLDOUT_DAYS) -> dict[str,
     }
 
 
+BACKTEST_MIN_TRAIN_DAYS = 28
+WEEKDAY_MIN_ACTIVE_DAYS = 8
+
+
+def backtest(series: pd.DataFrame, horizon: int = EVAL_HOLDOUT_DAYS,
+             min_train: int = BACKTEST_MIN_TRAIN_DAYS) -> dict[str, Any]:
+    """Rolling-origin backtest: from every day after `min_train`, forecast the next `horizon` days using only the
+    days before it, for the linear trend and four simple baselines. Time order is kept (no random split).
+
+    The trend projection is only worth showing when it beats every baseline on mean absolute error.
+    """
+    y = series["revenue"].to_numpy(dtype=float)
+    wd = series["date"].dt.day_of_week.to_numpy() if len(series) else np.array([], dtype=int)
+    origins = list(range(min_train, len(y) - horizon + 1))
+    if not origins:
+        return {"horizon_days": horizon, "origins": 0, "mae": {}, "best_method": None,
+                "trend_rank": None, "trend_beats_baselines": False,
+                "note": f"Needs at least {min_train + horizon} days of history."}
+
+    def trend(train: np.ndarray, start: int) -> np.ndarray:
+        m, _, _ = _fit_trend(train)
+        return _predict(m, start, horizon)
+
+    def same_weekday(train: np.ndarray, start: int) -> np.ndarray:
+        out = []
+        for k in range(horizon):
+            vals = train[wd[: len(train)] == wd[start + k]]
+            out.append(float(vals.mean()) if len(vals) else 0.0)
+        return np.array(out)
+
+    methods: dict[str, Callable[[np.ndarray, int], np.ndarray]] = {
+        "linear_trend": trend,
+        "historical_mean": lambda tr, s: np.full(horizon, float(tr.mean())),
+        "moving_average_7": lambda tr, s: np.full(horizon, float(tr[-7:].mean())),
+        "same_weekday_mean": same_weekday,
+        "last_value": lambda tr, s: np.full(horizon, float(tr[-1])),
+    }
+    errors: dict[str, list[float]] = {k: [] for k in methods}
+    for o in origins:
+        train, test = y[:o], y[o:o + horizon]
+        for name, fn in methods.items():
+            errors[name].extend(np.abs(test - fn(train, o)).tolist())
+    mae = {k: round(float(np.mean(v)), 2) for k, v in errors.items()}
+    ranked = sorted(mae, key=lambda k: mae[k])
+    baseline_best = min(v for k, v in mae.items() if k != "linear_trend")
+    return {
+        "horizon_days": horizon,
+        "origins": len(origins),
+        "first_origin": series["date"].iloc[origins[0]].date().isoformat(),
+        "last_origin": series["date"].iloc[origins[-1]].date().isoformat(),
+        "mae": mae,
+        "best_method": ranked[0],
+        "trend_rank": ranked.index("linear_trend") + 1,
+        "methods_compared": len(ranked),
+        "trend_beats_baselines": mae["linear_trend"] < baseline_best,
+        "note": "Mean absolute error of daily revenue over every forecast origin (expanding window).",
+    }
+
+
 def _model_quality(series: pd.DataFrame, r2: float | None, evaluation: dict[str, Any]) -> dict[str, Any]:
     y = series["revenue"].to_numpy()
     active = int((y > 0).sum())
     n = int(len(y))
     weeks = round(n / 7, 1)
+    bt = backtest(series)
     return {
         "reliable": False,
+        "projection_usable": bool(bt["trend_beats_baselines"]),
+        "backtest": bt,
         "basis": FORECAST_BASIS,
         "history_days": n,
         "active_days": active,
@@ -127,6 +190,12 @@ def _model_quality(series: pd.DataFrame, r2: float | None, evaluation: dict[str,
             "have zero sales), with most volume in a short onboarding burst in the final week, cannot support "
             "a reliable 14-day forecast. The straight-line trend is driven by that late burst; treat the "
             "numbers as an illustration of the method, not a plan."
+            + (
+                f" In a backtest over {bt['origins']} forecasts the trend ranked {bt['trend_rank']} of "
+                f"{bt['methods_compared']} methods (best: {bt['best_method']}), so its projected total should not "
+                "be used."
+                if bt["origins"] and not bt["trend_beats_baselines"] else ""
+            )
         ),
     }
 
@@ -214,7 +283,10 @@ def get_weekday_pattern(conn: sqlite3.Connection) -> dict[str, Any]:
     ranked = sorted((r for r in rows if r["mean_revenue_all_days"] is not None),
                     key=lambda r: -r["mean_revenue_all_days"])
     counts = {r["days_in_range"] for r in rows}
+    min_active = min((r["active_days"] for r in rows), default=0)
     return {
+        "reliable": min_active >= WEEKDAY_MIN_ACTIVE_DAYS,
+        "min_active_days_per_weekday": min_active,
         "history_start": series["date"].iloc[0].date().isoformat() if not series.empty else None,
         "history_end": series["date"].iloc[-1].date().isoformat() if not series.empty else None,
         "basis": "mean_revenue_all_days averages every calendar day of that weekday, including 0.0 days.",
@@ -226,6 +298,8 @@ def get_weekday_pattern(conn: sqlite3.Connection) -> dict[str, Any]:
             "Each weekday occurs the same number of times in the range, so means are comparable.",
             "With ~10 observations per weekday and most days at zero, a single large day moves a weekday's mean "
             "by thousands (see max_day_revenue). This is not a stable seasonal pattern.",
+            f"reliable is true only when every weekday has at least {WEEKDAY_MIN_ACTIVE_DAYS} days with sales "
+            f"(here the fewest is {min_active}).",
         ],
     }
 
