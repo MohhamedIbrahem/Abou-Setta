@@ -141,15 +141,18 @@ Build the SQLite warehouse first, then start the FastAPI server and browse `/doc
 
 With the server running, open **http://127.0.0.1:8000/** (it redirects to `/ui/`). The dashboard is plain
 HTML, CSS and JavaScript in `ui/`, served by the same FastAPI app. There's no build step and no extra
-dependencies. It reads the endpoints below and has five views:
+dependencies. Its warm teal, coral and gold identity is designed for Abou Setta, a baby-celebration
+(sebou) supplies store, with a light/dark theme toggle that remembers the visitor's choice. It reads
+the endpoints below and has six views:
 
 - **Sales**: date and branch filters, revenue, a calendar of every sales day, KPIs, weekly and per-branch revenue, best-selling items
+- **Assistant**: Arabic/English business questions, grounded charts/tables and proactive insights
 - **Customers**: RFM segments, top customers (select one for their purchases)
 - **Suppliers**: weekly purchases by channel, supplier ranking (select one for documents and ledger)
 - **Forecast**: daily sales with the trend projection and its reliability warning, weekday pattern, restock plan
 - **Alerts**: alerts filtered by type and severity, what each check found, recommendations
 
-Each chart has a "Show as table" view. Light and dark mode follow the system setting.
+Each chart has a "Show as table" view. Light and dark mode start from the system setting and can be switched in the header.
 
 ## AI assistant (Gemini)
 

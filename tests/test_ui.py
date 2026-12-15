@@ -17,7 +17,7 @@ def test_root_redirects_to_dashboard() -> None:
 
 def test_dashboard_and_assets_are_served() -> None:
     page = client.get("/ui/")
-    assert page.status_code == 200 and "AboSetta sales desk" in page.text
+    assert page.status_code == 200 and "Abou Setta" in page.text and "مستلزمات السبوع والمواليد" in page.text
     for asset, kind in (("/ui/app.js", "javascript"), ("/ui/styles.css", "css")):
         r = client.get(asset)
         assert r.status_code == 200 and kind in r.headers["content-type"]

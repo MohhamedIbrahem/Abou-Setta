@@ -3,25 +3,56 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AboSetta sales desk</title>
+  <meta name="description" content="Abou Setta baby celebration store dashboard for sales, customers, suppliers, forecasting and alerts.">
+  <meta name="theme-color" content="#0b5563">
+  <title>Sales · Abou Setta</title>
+  <script>
+    (() => {
+      const saved = localStorage.getItem("abou-setta-theme");
+      const systemDark = matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = saved || (systemDark ? "dark" : "light");
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body data-view="sales">
   <a class="skip" href="#main">Skip to content</a>
+  <div id="page-progress" class="page-progress" aria-hidden="true"></div>
+
   <header class="top">
     <div class="wrap top-inner">
-      <a class="brand" href="#sales">AboSetta <span>sales desk</span></a>
+      <a class="brand" href="#sales" aria-label="Abou Setta home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" role="img">
+            <path d="M13 20h22v20H13z" fill="currentColor" opacity=".18"/>
+            <path d="M11 17h26v7H11zM15 24h18v16H15z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M24 17v23M24 17c-6 0-9-2.4-9-5.5C15 8.7 17 7 19.2 7c3 0 4.8 3.4 4.8 10Zm0 0c6 0 9-2.4 9-5.5C33 8.7 31 7 28.8 7c-3 0-4.8 3.4-4.8 10Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <strong>Abou Setta</strong>
+          <small lang="ar" dir="rtl">مستلزمات السبوع والمواليد</small>
+        </span>
+      </a>
+
       <nav aria-label="Sections">
-        <a href="#sales">Sales</a>
-        <a href="#assistant">Assistant</a>
-        <a href="#customers">Customers</a>
-        <a href="#suppliers">Suppliers</a>
-        <a href="#forecast">Forecast</a>
-        <a href="#alerts">Alerts</a>
+        <a href="#sales"><span class="nav-icon" aria-hidden="true">↗</span><span>Sales</span></a>
+        <a href="#assistant"><span class="nav-icon" aria-hidden="true">✦</span><span>Assistant</span></a>
+        <a href="#customers"><span class="nav-icon" aria-hidden="true">◎</span><span>Customers</span></a>
+        <a href="#suppliers"><span class="nav-icon" aria-hidden="true">▦</span><span>Suppliers</span></a>
+        <a href="#forecast"><span class="nav-icon" aria-hidden="true">⌁</span><span>Forecast</span></a>
+        <a href="#alerts"><span class="nav-icon" aria-hidden="true">!</span><span>Alerts</span></a>
       </nav>
+
+      <div class="header-actions">
+        <span class="data-badge"><i aria-hidden="true"></i>Store data</span>
+        <button id="theme-toggle" class="icon-button" type="button" aria-label="Switch colour theme" title="Switch colour theme">
+          <span aria-hidden="true">☾</span>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -30,8 +61,17 @@
   <main id="main" class="wrap">
     <!-- Sales -->
     <section id="view-sales" class="view" aria-labelledby="h-sales">
-      <h1 id="h-sales" class="visually-hidden">Sales</h1>
-      <form id="filters" class="filters" aria-label="Sales filters">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow"><span aria-hidden="true"></span>Store performance</p>
+          <h1 id="h-sales">Sales overview</h1>
+          <p class="lede">A clear view of celebration orders, branch performance and the items families love most.</p>
+        </div>
+        <div class="page-orbit" aria-hidden="true"><span>🎈</span><span>★</span><span>🎁</span></div>
+      </div>
+
+      <form id="filters" class="filters toolbar" aria-label="Sales filters">
+        <div class="toolbar-title"><span aria-hidden="true">⌕</span><div><strong>Explore sales</strong><small>Filter the dashboard by date or branch</small></div></div>
         <label>From <input type="date" name="start_date" min="2026-10-02" max="2026-12-10"></label>
         <label>To <input type="date" name="end_date" min="2026-10-02" max="2026-12-10"></label>
         <label>Branch <select name="branch_id"><option value="">All branches</option></select></label>
@@ -41,13 +81,20 @@
 
       <div class="hero">
         <div class="hero-figure">
-          <p class="hero-number" id="hero-revenue">&#x2013;</p>
+          <p class="hero-label"><span aria-hidden="true">✦</span> Total revenue</p>
+          <p class="hero-number"><span id="hero-revenue">&#x2013;</span><small>EGP</small></p>
           <p class="hero-text" id="hero-text">Loading sales&#x2026;</p>
+          <div class="hero-tags" aria-label="Sales notes">
+            <span>Customer invoices</span><span>All celebration orders</span>
+          </div>
         </div>
         <div class="hero-calendar">
           <div class="cal-head">
-            <h2>Every day of sales</h2>
-            <p class="muted">All branches, weeks start on Saturday</p>
+            <div>
+              <h2>Every day of sales</h2>
+              <p class="muted">All branches, weeks start on Saturday</p>
+            </div>
+            <span class="panel-chip">Daily rhythm</span>
           </div>
           <div id="calendar" class="calendar"></div>
           <div id="cal-legend" class="cal-legend" aria-hidden="true"></div>
@@ -57,19 +104,19 @@
       <dl id="kpis" class="kpis"></dl>
 
       <div class="grid grid-7-5">
-        <article class="panel">
-          <h2>Revenue by week</h2>
+        <article class="panel panel-accent-teal">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">↗</span><div><h2>Revenue by week</h2><p>How sales move from week to week</p></div></div>
           <div id="chart-weekly" class="chart"></div>
         </article>
-        <article class="panel">
-          <h2>Revenue by branch</h2>
+        <article class="panel panel-accent-coral">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">⌂</span><div><h2>Revenue by branch</h2><p>Where celebration orders come from</p></div></div>
           <div id="chart-branch"></div>
           <p class="note" id="branch-note"></p>
         </article>
       </div>
 
-      <article class="panel">
-        <h2>Best-selling items</h2>
+      <article class="panel panel-accent-gold">
+        <div class="panel-title"><span class="panel-icon" aria-hidden="true">★</span><div><h2>Best-selling items</h2><p>The products appearing most often on customer invoices</p></div></div>
         <p class="note" id="products-note"></p>
         <div id="table-products" class="table-wrap"></div>
       </article>
@@ -82,14 +129,19 @@
 
     <!-- Assistant -->
     <section id="view-assistant" class="view" aria-labelledby="h-assistant" hidden>
-      <h1 id="h-assistant">Assistant</h1>
-      <p class="lede">Ask about sales, items, customers, suppliers and stock in English or Arabic. Every number comes
-        from your data; forecasts are labelled, and the assistant can't change any records.</p>
+      <div class="page-head">
+        <div>
+          <p class="eyebrow"><span aria-hidden="true"></span>Smart store help</p>
+          <h1 id="h-assistant">Business assistant</h1>
+          <p class="lede">Ask about sales, items, customers, suppliers and stock in English or Arabic. Every number comes from your data; forecasts are labelled, and the assistant can't change any records.</p>
+        </div>
+        <div class="page-orbit assistant-orbit" aria-hidden="true"><span>✦</span><span>؟</span><span>★</span></div>
+      </div>
       <div id="ai-setup" class="callout warning" role="note" hidden></div>
       <div class="grid grid-7-5 assistant">
         <article class="panel chat" aria-label="Conversation">
           <div class="panel-head">
-            <h2>Conversation</h2>
+            <div class="panel-title compact"><span class="panel-icon" aria-hidden="true">✦</span><div><h2>Conversation</h2><p>Ask in Arabic or English</p></div></div>
             <button type="button" class="ghost" id="chat-new">New conversation</button>
           </div>
           <div id="chat-log" class="chat-log" aria-live="polite"></div>
@@ -98,12 +150,12 @@
             <label class="visually-hidden" for="chat-input">Your question</label>
             <textarea id="chat-input" rows="2" dir="auto" maxlength="4000"
               placeholder="Ask a question, e.g. Which items sell the least?"></textarea>
-            <button type="submit" class="primary" id="chat-send">Ask</button>
+            <button type="submit" class="primary" id="chat-send">Ask <span aria-hidden="true">→</span></button>
           </form>
         </article>
-        <aside class="panel" aria-labelledby="h-insights">
+        <aside class="panel insights-panel" aria-labelledby="h-insights">
           <div class="panel-head">
-            <h2 id="h-insights">Insights</h2>
+            <div class="panel-title compact"><span class="panel-icon coral" aria-hidden="true">!</span><div><h2 id="h-insights">Insights</h2><p>What needs attention</p></div></div>
             <div class="brief-controls">
               <select id="brief-lang" aria-label="Summary language">
                 <option value="en">English</option><option value="ar">&#x0639;&#x0631;&#x0628;&#x064a;</option>
@@ -120,48 +172,65 @@
 
     <!-- Customers -->
     <section id="view-customers" class="view" aria-labelledby="h-customers" hidden>
-      <h1 id="h-customers">Customers</h1>
-      <p class="lede" id="customers-lede"></p>
+      <div class="page-head">
+        <div>
+          <p class="eyebrow"><span aria-hidden="true"></span>Families &amp; repeat buyers</p>
+          <h1 id="h-customers">Customers</h1>
+          <p class="lede" id="customers-lede"></p>
+        </div>
+        <div class="page-orbit" aria-hidden="true"><span>◎</span><span>♥</span><span>★</span></div>
+      </div>
       <div class="grid grid-5-7">
-        <article class="panel">
-          <h2>Customers by segment</h2>
+        <article class="panel panel-accent-coral">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">◎</span><div><h2>Customers by segment</h2><p>Grouped by recency, frequency and spend</p></div></div>
           <div id="chart-segments"></div>
-          <p class="note">Segments come from recency, frequency and spend (RFM). Rules are listed in the table.</p>
+          <p class="note">Segments come from recency, frequency and spend (RFM). Rules are listed in the table below.</p>
         </article>
-        <article class="panel">
-          <h2>Top customers</h2>
-          <p class="note">Select a customer to see their purchases.</p>
+        <article class="panel panel-accent-teal">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">★</span><div><h2>Top customers</h2><p>Select a customer to see their purchases</p></div></div>
           <div id="table-customers" class="table-wrap"></div>
         </article>
       </div>
-      <article class="panel">
-        <h2>Segment rules</h2>
+      <article class="panel panel-accent-gold">
+        <div class="panel-title"><span class="panel-icon" aria-hidden="true">≡</span><div><h2>Segment rules</h2><p>How each customer group is defined</p></div></div>
         <div id="table-segments" class="table-wrap"></div>
       </article>
     </section>
 
     <!-- Suppliers -->
     <section id="view-suppliers" class="view" aria-labelledby="h-suppliers" hidden>
-      <h1 id="h-suppliers">Suppliers</h1>
-      <p class="lede" id="suppliers-lede"></p>
-      <article class="panel">
-        <h2>Purchases by week</h2>
+      <div class="page-head">
+        <div>
+          <p class="eyebrow"><span aria-hidden="true"></span>Stock &amp; purchasing</p>
+          <h1 id="h-suppliers">Suppliers</h1>
+          <p class="lede" id="suppliers-lede"></p>
+        </div>
+        <div class="page-orbit" aria-hidden="true"><span>▦</span><span>🎁</span><span>↗</span></div>
+      </div>
+      <article class="panel panel-accent-teal">
+        <div class="panel-title"><span class="panel-icon" aria-hidden="true">↗</span><div><h2>Purchases by week</h2><p>Supplier purchases compared with importer invoices</p></div></div>
         <div id="chart-purchases" class="chart"></div>
       </article>
-      <article class="panel">
-        <h2>Supplier ranking</h2>
-        <p class="note">Ranked by purchase amount. Select a supplier to see documents and ledger entries.</p>
+      <article class="panel panel-accent-coral">
+        <div class="panel-title"><span class="panel-icon" aria-hidden="true">▦</span><div><h2>Supplier ranking</h2><p>Ranked by purchase amount. Select a supplier for documents and ledger entries.</p></div></div>
         <div id="table-suppliers" class="table-wrap tall"></div>
       </article>
     </section>
 
     <!-- Forecast -->
     <section id="view-forecast" class="view" aria-labelledby="h-forecast" hidden>
-      <h1 id="h-forecast">Forecast</h1>
+      <div class="page-head">
+        <div>
+          <p class="eyebrow"><span aria-hidden="true"></span>Planning ahead</p>
+          <h1 id="h-forecast">Forecast &amp; restock</h1>
+          <p class="lede">Use the trend as a planning signal, then check the weekday pattern and restock list before ordering.</p>
+        </div>
+        <div class="page-orbit" aria-hidden="true"><span>⌁</span><span>★</span><span>🎈</span></div>
+      </div>
       <div class="callout warning" id="forecast-warning" role="note"></div>
-      <div class="panel">
+      <div class="panel panel-accent-gold">
         <div class="panel-head">
-          <h2>Daily sales and trend projection</h2>
+          <div class="panel-title compact"><span class="panel-icon" aria-hidden="true">⌁</span><div><h2>Daily sales and trend projection</h2><p>Actual sales, 7-day average and projected trend</p></div></div>
           <label>Days ahead
             <select id="forecast-days">
               <option>7</option><option selected>14</option><option>28</option>
@@ -172,12 +241,12 @@
         <dl id="forecast-stats" class="kpis compact"></dl>
       </div>
       <div class="grid grid-5-7">
-        <article class="panel">
-          <h2>Average sales by weekday</h2>
+        <article class="panel panel-accent-teal">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">▥</span><div><h2>Average sales by weekday</h2><p>Which days usually bring more orders</p></div></div>
           <div id="chart-weekday" class="chart"></div>
         </article>
-        <article class="panel">
-          <h2>Restock plan</h2>
+        <article class="panel panel-accent-coral">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">▦</span><div><h2>Restock plan</h2><p>Products that may need another order</p></div></div>
           <p class="note" id="restock-note"></p>
           <div id="table-restock" class="table-wrap"></div>
         </article>
@@ -186,8 +255,16 @@
 
     <!-- Alerts -->
     <section id="view-alerts" class="view" aria-labelledby="h-alerts" hidden>
-      <h1 id="h-alerts">Alerts</h1>
-      <form id="alert-filters" class="filters" aria-label="Alert filters">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow"><span aria-hidden="true"></span>Needs attention</p>
+          <h1 id="h-alerts">Alerts &amp; recommendations</h1>
+          <p class="lede">The checks that found something unusual, what they mean, and the next practical step.</p>
+        </div>
+        <div class="page-orbit" aria-hidden="true"><span>!</span><span>✓</span><span>★</span></div>
+      </div>
+      <form id="alert-filters" class="filters toolbar" aria-label="Alert filters">
+        <div class="toolbar-title"><span aria-hidden="true">⌕</span><div><strong>Filter alerts</strong><small>Focus on a type or severity</small></div></div>
         <label>Type <select name="type"><option value="">All types</option></select></label>
         <label>Severity <select name="severity">
           <option value="">All severities</option><option value="high">High</option>
@@ -195,26 +272,36 @@
         </select></label>
       </form>
       <div class="grid grid-7-5">
-        <article class="panel">
-          <h2 id="alerts-count">Alerts</h2>
+        <article class="panel panel-accent-coral">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">!</span><div><h2 id="alerts-count">Alerts</h2><p>Sorted by severity</p></div></div>
           <ul id="alert-list" class="alert-list"></ul>
         </article>
-        <article class="panel">
-          <h2>What each check found</h2>
+        <article class="panel panel-accent-teal">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">✓</span><div><h2>What each check found</h2><p>Including checks with no result</p></div></div>
           <ul id="check-list" class="check-list"></ul>
         </article>
       </div>
-      <article class="panel">
-        <h2>Recommendations</h2>
+      <article class="panel panel-accent-gold">
+        <div class="panel-title"><span class="panel-icon" aria-hidden="true">✦</span><div><h2>Recommendations</h2><p>Practical actions backed by the store data</p></div></div>
         <ol id="rec-list" class="rec-list"></ol>
       </article>
     </section>
   </main>
 
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand"><strong>Abou Setta</strong><span lang="ar" dir="rtl">مستلزمات السبوع والمواليد</span></div>
+      <p>Sales, customers, suppliers and stock signals in one calm workspace.</p>
+    </div>
+  </footer>
+
   <dialog id="detail" aria-labelledby="detail-title">
     <div class="dialog-head">
-      <h2 id="detail-title" dir="auto"></h2>
-      <button type="button" class="ghost" id="detail-close">Close</button>
+      <div>
+        <p class="dialog-kicker">Details</p>
+        <h2 id="detail-title" dir="auto"></h2>
+      </div>
+      <button type="button" class="ghost" id="detail-close">Close ×</button>
     </div>
     <div id="detail-body"></div>
   </dialog>
