@@ -15,7 +15,7 @@ import pandas as pd
 
 from src.analytics.forecast import DEFAULT_COVER_DAYS, daily_sales_series, get_restock_plan
 from src.analytics.kpis import _get_raw_store, get_sales_by_branch
-from src.analytics.rfm import compute_rfm, get_customer_segments, get_top_customers
+from src.analytics.rfm import dominant_history_account, compute_rfm, get_customer_segments, get_top_customers
 from src.clean import filter_sales_invoices
 from src.analytics.suppliers import _ledger
 
@@ -23,7 +23,6 @@ ANOMALY_Z_THRESHOLD = 2.0
 ANOMALY_HIGH_Z = 3.0
 DISCOUNT_RATIO_THRESHOLD = 0.20
 DISCOUNT_HIGH_RATIO = 0.50
-VENDOR_ALERT_TOP_N = 5
 VENDOR_HIGH_BALANCE = 300_000.0
 VENDOR_MIN_BALANCE = 50_000.0
 VENDOR_PARTY_TYPES = ("supplier", "importer")
@@ -149,13 +148,23 @@ def detect_large_discounts(
 # ---------------------------------------------------------------- T9.2 smart alerts
 
 
+def _discount_reasons(backup_path: str | Path | None) -> dict[str, str] | None:
+    """invoice id -> discountReason text from the raw backup (the warehouse does not keep it)."""
+    inv = _get_raw_store("invoices", None, backup_path)
+    if inv is None or "discountReason" not in inv.columns:
+        return None
+    return {str(i): str(r or "") for i, r in zip(inv["id"], inv["discountReason"])}
+
+
 def _vendor_balances(
     conn: sqlite3.Connection, backup_path: str | Path | None
 ) -> tuple[list[dict[str, Any]], list[str]] | None:
-    """Top ledger accounts by |balance|, keyed by (partyId, partyType), plus ids booked under >1 partyType.
+    """Every vendor ledger account with |balance| >= VENDOR_MIN_BALANCE, largest first, plus ids booked under >1
+    partyType.
 
-    Balances are kept per (partyId, partyType): two parties carry an opening balance and settlements
-    under BOTH 'supplier' and 'importer', so summing across types would likely double-count them.
+    Balances are summed per partyId across 'supplier' and 'importer' rows, the same rule the supplier ranking uses,
+    so alerts and ranking always agree. Parties booked under both types are listed so the possible duplicate can be
+    checked.
     """
     ledger = _ledger(backup_path)
     if ledger is None:
@@ -169,15 +178,16 @@ def _vendor_balances(
         return [], []
     types_per_party = ledger.groupby("partyId")["partyType"].nunique()
     mixed = sorted(types_per_party[types_per_party > 1].index.astype(str))
-    grouped = ledger.groupby(["partyId", "partyType"])["amount"].sum()
+    types = ledger.groupby("partyId")["partyType"].agg(lambda s: ",".join(sorted(set(s))))
+    grouped = ledger.groupby("partyId")["amount"].sum()
     grouped = grouped.loc[grouped.abs() >= VENDOR_MIN_BALANCE]
     grouped = grouped.reindex(grouped.abs().sort_values(ascending=False).index)
-    top = [
-        {"party_id": str(pid), "party_name": str(names.get(pid, "") or ""), "party_type": ptype,
-         "balance": round(float(bal), 2)}
-        for (pid, ptype), bal in grouped.head(VENDOR_ALERT_TOP_N).items()
+    rows = [
+        {"party_id": str(pid), "party_name": str(names.get(pid, "") or ""), "party_type": types[pid],
+         "balance": round(float(bal), 2), "mixed_types": str(pid) in mixed}
+        for pid, bal in grouped.items()
     ]
-    return top, mixed
+    return rows, mixed
 
 
 def _build_alerts(
@@ -210,18 +220,22 @@ def _build_alerts(
     # Large discounts
     before = len(alerts)
     discounts = detect_large_discounts(conn)
+    reasons = _discount_reasons(backup_path)
     for f in discounts["flagged"]:
         ratio = f["discount_ratio_pct"]
+        reason = (reasons or {}).get(f["invoice_key"], "").strip()
         alerts.append(_alert(
-            "large_discount", "high" if ratio >= DISCOUNT_HIGH_RATIO * 100 else "medium",
+            "large_discount", "high" if ratio >= DISCOUNT_HIGH_RATIO * 100 and not reason else "medium",
             f"Large discount on {f['invoice_number']}",
             f"Discount {f['discount']:,.2f} on subtotal {f['subtotal']:,.2f} ({ratio:.2f}%), invoice total "
-            f"{f['total']:,.2f}. Check who approved it (discountReason is not validated).",
+            f"{f['total']:,.2f}. "
+            + (f"Reason recorded: \u201c{reason}\u201d. Check it was approved." if reason
+               else "No reason recorded: check who approved it."),
             entity_id=f["invoice_key"], date=f["date"], value=ratio,
             threshold=discounts["ratio_threshold_pct"],
         ))
     check("large_discount", before, f"discount / subtotal > {DISCOUNT_RATIO_THRESHOLD:.0%}; "
-          f">= {DISCOUNT_HIGH_RATIO:.0%} is high severity.")
+          f">= {DISCOUNT_HIGH_RATIO:.0%} with no recorded reason is high severity; with a reason it is medium.")
 
     # Sale price below cost: a gap, never an alert
     checks.append({"type": "below_cost_sale", "status": "not_computable", "alert_count": 0,
@@ -284,25 +298,40 @@ def _build_alerts(
     before = len(alerts)
     vendor_result = _vendor_balances(conn, backup_path)
     vendors, mixed_parties = vendor_result if vendor_result is not None else (None, [])
-    for v in vendors or []:
-        direction = "we owe" if v["balance"] < 0 else ("owes us" if v["balance"] > 0 else "settled")
+    big = [v for v in vendors or [] if abs(v["balance"]) >= VENDOR_HIGH_BALANCE]
+    rest = [v for v in vendors or [] if abs(v["balance"]) < VENDOR_HIGH_BALANCE]
+    for v in big:
+        direction = "we owe" if v["balance"] < 0 else "owes us"
         alerts.append(_alert(
-            "vendor_balance", "high" if abs(v["balance"]) >= VENDOR_HIGH_BALANCE else "medium",
+            "vendor_balance", "high",
             f"Large ledger balance: {v['party_name'] or v['party_id']}",
-            f"Ledger balance {v['balance']:,.2f} ({direction}; {v['party_type']}). Sign convention inferred "
-            "from treasuryEffect; purchase documents are not posted to the ledger, so this is unreconciled.",
+            f"Ledger balance {v['balance']:,.2f} ({direction}; {v['party_type']}). Sign convention: negative = the "
+            "business owes the vendor. Purchase documents are not posted to the ledger, so this is unreconciled."
+            + (" This party is booked as both supplier and importer; check for a duplicated account."
+               if v["mixed_types"] else ""),
             entity_id=v["party_id"], value=v["balance"], threshold=VENDOR_HIGH_BALANCE,
         ))
+    if rest:
+        owed = round(sum(v["balance"] for v in rest if v["balance"] < 0), 2)
+        alerts.append(_alert(
+            "vendor_balance", "medium",
+            f"{len(rest)} more vendors with balances over {VENDOR_MIN_BALANCE:,.0f}",
+            f"{len(rest)} vendor accounts have |balance| between {VENDOR_MIN_BALANCE:,.0f} and "
+            f"{VENDOR_HIGH_BALANCE:,.0f} (we owe {-owed:,.2f} across them). The largest: "
+            + "; ".join(f"{v['party_name'] or v['party_id']} {v['balance']:,.0f}" for v in rest[:5])
+            + ". See Suppliers, sorted by balance, for the full list.",
+            entity_id=None, value=float(len(rest)), threshold=VENDOR_MIN_BALANCE,
+        ))
     vendor_note = (
-        f"Top {VENDOR_ALERT_TOP_N} supplier/importer ledger accounts by absolute balance, per (partyId, "
-        f"partyType), with |balance| >= {VENDOR_MIN_BALANCE:,.0f}; "
-        f"|balance| >= {VENDOR_HIGH_BALANCE:,.0f} is high severity."
+        f"Every supplier/importer ledger account with |balance| >= {VENDOR_MIN_BALANCE:,.0f}, summed per vendor "
+        f"(same rule as the supplier ranking). |balance| >= {VENDOR_HIGH_BALANCE:,.0f} gets its own high alert; "
+        "the rest are grouped in one medium alert."
     )
     if mixed_parties:
         vendor_note += (
             f" {len(mixed_parties)} parties ({', '.join(mixed_parties)}) carry an opening balance and settlements "
             "under BOTH 'supplier' and 'importer' on the same dates, which looks like a duplicated account; their "
-            "two balances are kept separate here and need checking (the Phase 7 ranking sums them)."
+            "balance is summed here and needs checking."
         )
     check("vendor_balance", before,
           vendor_note if vendors is not None else "Raw backup unavailable: ledger not read.",
@@ -314,12 +343,16 @@ def _build_alerts(
     share = top["top_customer_share_pct"]
     if share is not None and share > CONCENTRATION_MEDIUM_PCT:
         c = top["customers"][0]
+        dom = dominant_history_account(conn)
         alerts.append(_alert(
             "revenue_concentration", "high" if share > CONCENTRATION_HIGH_PCT else "medium",
             "Single-customer revenue dependence",
             f"Customer {c['customer_name'] or c['customer_key']} accounts for {share:.2f}% of revenue "
             f"({c['monetary']:,.2f} of {top['total_revenue']:,.2f}) over {c['frequency']} invoices. "
-            "Losing this one account would remove most sales.",
+            "Losing this one account would remove most sales."
+            + (" Note: this account also holds almost all invoices before the main customer base started, so it may "
+               "be a shared or back-filled account; confirm before acting." if dom and dom["flagged"]
+               and dom["customer_key"] == c["customer_key"] else ""),
             entity_id=c["customer_key"], value=share, threshold=CONCENTRATION_HIGH_PCT,
         ))
     check("revenue_concentration", before, f"Top customer share of revenue > {CONCENTRATION_MEDIUM_PCT:g}%; "
@@ -386,6 +419,52 @@ def _raw_invoice_metrics(backup_path: str | Path | None) -> dict[str, int] | Non
     }
 
 
+def _importer_evidence(backup_path: str | Path | None) -> dict[str, Any] | None:
+    """Facts that bear on whether 'importer' invoices are purchases or wholesale sales (owner must decide)."""
+    inv = _get_raw_store("invoices", None, backup_path)
+    led = _get_raw_store("ledger", None, backup_path)
+    mov = _get_raw_store("inventoryMovements", None, backup_path)
+    if inv is None or inv.empty:
+        return None
+    imp = inv.loc[inv["accountPartyType"] == "importer"]
+    live = imp.loc[imp["status"].fillna("") != "cancelled"]
+    receipts = [str(pm.get("receiptNumber") or "") for pms in imp["payments"] if isinstance(pms, list)
+                for pm in pms if isinstance(pm, dict)]
+    settle = (led.loc[(led["partyType"] == "importer") & (led["kind"] == "settlement")]
+              if led is not None and "treasuryEffect" in led.columns else None)
+    refs = set(mov["reference"].astype(str)) if mov is not None and "reference" in mov.columns else set()
+    applied = imp.loc[imp["stockApplied"] == True]  # noqa: E712
+    return {
+        "importer_invoices": int(len(live)),
+        "importer_invoice_total": round(float(pd.to_numeric(live["total"], errors="coerce").sum()), 2),
+        "payments": len(receipts),
+        "collection_receipts": sum(1 for r in receipts if r.startswith("COL-")),
+        "settlements": int(len(settle)) if settle is not None else None,
+        "settlements_cash_in": int((pd.to_numeric(settle["treasuryEffect"], errors="coerce") > 0).sum())
+        if settle is not None else None,
+        "stock_applied_invoices": int(len(applied)),
+        "stock_applied_with_movement": int(sum(1 for i, n in zip(applied["id"], applied["number"])
+                                               if str(i) in refs or str(n) in refs)),
+    }
+
+
+def _sale_stock_movements(backup_path: str | Path | None) -> tuple[int, int] | None:
+    mov = _get_raw_store("inventoryMovements", None, backup_path)
+    if mov is None or "type" not in mov.columns:
+        return None
+    types = mov["type"].fillna("").astype(str)
+    return int(types.str.contains("sale|invoice", case=False, regex=True).sum()), int(len(mov))
+
+
+def _expense_dates(backup_path: str | Path | None) -> tuple[int, int] | None:
+    exp = _get_raw_store("expenses", None, backup_path)
+    if exp is None:
+        return None
+    has_date = [c for c in ("date", "expenseDate", "businessDate") if c in exp.columns]
+    dated = int(exp[has_date[0]].notna().sum()) if has_date else 0
+    return dated, int(len(exp))
+
+
 def _low_stock_unset(backup_path: str | Path | None) -> tuple[int, int] | None:
     products = _get_raw_store("products", None, backup_path)
     if products is None or "lowStock" not in products.columns:
@@ -403,8 +482,17 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         "SELECT SUM(CASE WHEN TRIM(COALESCE(phone, '')) != '' THEN 1 ELSE 0 END), COUNT(*) FROM Dim_Supplier"
     ).fetchone()
     low = _low_stock_unset(backup_path)
+    importer = _importer_evidence(backup_path)
+    dominant = dominant_history_account(conn)
+    sale_moves = _sale_stock_movements(backup_path)
+    exp_dates = _expense_dates(backup_path)
+    vendor_result = _vendor_balances(conn, backup_path)
+    vendors = vendor_result[0] if vendor_result is not None else None
     pct = lambda a, b: round(a / b * 100.0, 2) if a is not None and b else None  # noqa: E731
+    shared = bool(dominant and dominant["flagged"] and top["customers"]
+                  and dominant["customer_key"] == top["customers"][0]["customer_key"])
 
+    we_owe = (round(-sum(v["balance"] for v in vendors if v["balance"] < 0), 2) if vendors is not None else None)
     recs = [
         {
             "id": "R1", "priority": "high", "area": "data_capture",
@@ -423,85 +511,113 @@ def get_recommendations(conn: sqlite3.Connection, backup_path: str | Path | None
         },
         {
             "id": "R2", "priority": "high", "area": "data_capture",
-            "title": "Capture cost at the time of sale",
-            "detected": 'No invoice line records what the item cost.',
-            "why_it_matters": 'Gross profit, margins and below-cost sales cannot be measured at all.',
+            "title": "Capture cost at the time of sale, and the business date of each expense",
+            "detected": "No invoice line records what the item cost, and expenses carry only the time they were "
+                        "typed in.",
+            "why_it_matters": "Gross profit, margins and below-cost sales cannot be measured, and revenue minus "
+                              "expenses per period is approximate.",
             "evidence": {
                 "scope": "all invoice line items (sales and purchase documents)",
                 "items": raw and raw["items"],
                 "items_with_zero_cost_price": raw and raw["items_zero_cost"],
                 "gross_profit_computable": False,
+                "expenses": exp_dates[1] if exp_dates else None,
+                "expenses_with_business_date": exp_dates[0] if exp_dates else None,
             },
             "action": "Store the product cost on each sold line (copied from the catalog when the line is "
-                      "created). Without it gross profit and below-cost sales cannot be measured.",
+                      "created), and add an expense date (and branch) field on the expense screen.",
         },
         {
             "id": "R3", "priority": "high", "area": "commercial_risk",
-            "title": "Reduce dependence on a single customer",
-            "detected": 'One customer accounts for most of the revenue.',
-            "why_it_matters": 'If this customer slows down or leaves, most of the sales go with them.',
+            "title": ("Check whether the top customer is a shared or back-filled account" if shared
+                      else "Reduce dependence on a single customer"),
+            "detected": ("One account holds most of the revenue and almost all of the early sales history."
+                         if shared else 'One customer accounts for most of the revenue.'),
+            "why_it_matters": ("If this is a cash/walk-in account or history typed in under one name, the "
+                               "concentration, the Champion segment and the early trend describe data entry, not "
+                               "a customer." if shared else
+                               'If this customer slows down or leaves, most of the sales go with them.'),
             "evidence": {
                 "top_customer_key": top["customers"][0]["customer_key"] if top["customers"] else None,
                 "top_customer_revenue": top["customers"][0]["monetary"] if top["customers"] else None,
                 "total_revenue": top["total_revenue"],
                 "top_customer_share_pct": top["top_customer_share_pct"],
+                "early_cutoff": dominant["early_cutoff"] if dominant else None,
+                "account_early_invoices": dominant["account_early_invoices"] if dominant else None,
+                "early_invoices": dominant["early_invoices"] if dominant else None,
+                "account_early_share_pct": dominant["account_early_share_pct"] if dominant else None,
             },
-            "action": "Put a named account plan around this customer (terms, credit, relationship owner) and set a "
-                      f"target to grow the other {max(top['customers_with_sales'] - 1, 0)} buying customers' share.",
+            "action": ("Confirm with the owner who this account is. If it is shared, record the real customer on new "
+                       "invoices and read concentration and segments without it; if it is one real buyer, put an "
+                       "account plan around them." if shared else
+                       "Put a named account plan around this customer (terms, credit, relationship owner) and set a "
+                       f"target to grow the other {max(top['customers_with_sales'] - 1, 0)} buying customers' share."),
         },
         {
             "id": "R4", "priority": "medium", "area": "data_capture",
-            "title": "Require a branch on every sales invoice",
-            "detected": 'A large share of sales invoices has no branch.',
-            "why_it_matters": 'Branch comparisons are distorted while this much revenue is unassigned.',
+            "title": "Require a branch and a sales rep on every sales invoice",
+            "detected": "A large share of sales invoices has no branch, and none records the sales rep.",
+            "why_it_matters": "Branch comparisons are distorted while this much revenue is unassigned, and rep "
+                              "performance and commissions cannot be analysed.",
             "evidence": {
                 "unassigned_invoices": branch["unassigned_orders"],
                 "invoices": branch["total_orders"],
                 "unassigned_revenue": branch["unassigned_revenue"],
                 "unassigned_share_pct": branch["unassigned_share_pct"],
-            },
-            "action": "Make branchId mandatory (default to the user's branch). Branch comparisons are unreliable "
-                      "while this share of revenue is unassigned.",
-        },
-        {
-            "id": "R5", "priority": "medium", "area": "data_capture",
-            "title": "Record the sales rep on each invoice",
-            "detected": 'No sales invoice records which sales rep made the sale.',
-            "why_it_matters": 'Rep performance and commissions cannot be analysed.',
-            "evidence": {
-                "scope": "non-cancelled customer sales invoices",
-                "invoices": raw and raw["sales_invoices"],
                 "invoices_without_sales_id": raw and raw["sales_id_empty"],
-                "share_pct": pct(raw and raw["sales_id_empty"], raw and raw["sales_invoices"]),
+                "sales_id_empty_share_pct": pct(raw and raw["sales_id_empty"], raw and raw["sales_invoices"]),
             },
-            "action": "Make salesId required for customer invoices so rep performance and commissions can be "
-                      "analysed.",
+            "action": "Make branchId (default to the user's branch) and salesId required on customer invoices.",
         },
         {
-            "id": "R6", "priority": "medium", "area": "inventory",
-            "title": "Set real reorder thresholds (lowStock)",
-            "detected": 'No product has a reorder threshold configured.',
-            "why_it_matters": "Low-stock alerts depend on an assumed number of cover days instead of the business's own limits.",
+            "id": "R5", "priority": "high", "area": "business_definition",
+            "title": "Confirm what an importer invoice is (purchase or wholesale sale)",
+            "detected": "Importer invoices are treated as purchases and left out of sales, but their payments and "
+                        "settlements look like money coming in.",
+            "why_it_matters": "If they are wholesale sales, revenue and every sales figure are understated several "
+                              "times over; if they are purchases, supplier costs come from unverified prices.",
+            "evidence": importer or {},
+            "action": "The owner confirms how importer invoices are used. Until then, sales figures cover customer "
+                      "invoices only, as the dashboard states.",
+        },
+        {
+            "id": "R6", "priority": "high", "area": "inventory",
+            "title": "Reduce stock when a sale is made, and set real reorder thresholds",
+            "detected": "No sale has ever reduced stock (movements are purchases and edits only), and no product has "
+                        "a reorder threshold.",
+            "why_it_matters": "On-hand quantities, days of cover and excess-stock signals are overstated, so pausing "
+                              "orders on them can cause stock-outs; low-stock alerts rely on an assumed cover.",
             "evidence": {
+                "sale_movements": sale_moves[0] if sale_moves else None,
+                "movements": sale_moves[1] if sale_moves else None,
                 "products": low[1] if low else None,
                 "products_with_low_stock_unset": low[0] if low else None,
             },
-            "action": "Set lowStock per product (start with the 11 products that have measured demand) so stock "
-                      "alerts stop depending on an assumed cover_days.",
+            "action": "Post a stock-out for every sold line (needs R1) and set lowStock per product. Until then, "
+                      "count stock physically before changing any order.",
         },
         {
-            "id": "R7", "priority": "low", "area": "data_quality",
-            "title": "Fix supplier contact data",
-            "detected": 'Most suppliers have a placeholder or invalid phone number.',
-            "why_it_matters": 'Suppliers with large balances may be hard to reach to settle or reorder.',
+            "id": "R7", "priority": "high", "area": "finance",
+            "title": "Reconcile the largest supplier balances and fix supplier contacts",
+            "detected": "Many vendor ledger accounts carry large balances, some with no purchase documents, and most "
+                        "suppliers have a placeholder phone number.",
+            "why_it_matters": "These are likely real payables: without reconciliation the business does not know "
+                              "what it owes, and the vendors may be hard to reach to settle.",
             "evidence": {
+                "vendors_over_threshold": len(vendors) if vendors is not None else None,
+                "threshold": VENDOR_MIN_BALANCE,
+                "we_owe_total": we_owe,
+                "largest_balance": vendors[0]["balance"] if vendors else None,
                 "suppliers": int(phones[1] or 0),
                 "suppliers_with_valid_phone": int(phones[0] or 0),
                 "share_pct": pct(int(phones[0] or 0), int(phones[1] or 0)),
             },
-            "action": "Replace placeholder phone numbers (e.g. '010000', '111111') starting with the vendors that "
-                      "carry the largest ledger balances.",
+            "action": "Reconcile vendors (Suppliers page, sorted by balance) against their statements, starting with "
+                      "balances over 300,000, post purchase documents to the ledger, and replace placeholder phones "
+                      "(e.g. '010000') for those vendors first.",
         },
     ]
+    order = {"high": 0, "medium": 1, "low": 2}
+    recs.sort(key=lambda r: order[r["priority"]])
     caveats = ["Each recommendation's evidence is computed live; null evidence means the raw backup was unavailable."]
     return {"count": len(recs), "recommendations": recs, "caveats": caveats}

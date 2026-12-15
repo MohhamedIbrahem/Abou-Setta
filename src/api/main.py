@@ -21,6 +21,7 @@ from src.api.routers.kpis import router as kpis_router
 from src.api.routers.sales import router as sales_router
 from src.api.routers.suppliers import router as suppliers_router
 from src.api.schemas import HealthResponse
+from src.api.security import check_api_key
 
 UI_DIR = Path(__file__).resolve().parents[2] / "ui"
 
@@ -29,6 +30,14 @@ app = FastAPI(
     description="Read-only REST API over the AboSetta SQLite star-schema warehouse.",
     version="0.1.0",
 )
+
+
+@app.middleware("http")
+async def require_api_key(request: Request, call_next: Any) -> Any:
+    """Only when ABOSETTA_API_KEY is set: every API call must send it as X-API-Key (see src/api/security.py)."""
+    if not check_api_key(request):
+        return JSONResponse(status_code=401, content={"detail": "API key required (X-API-Key header)."})
+    return await call_next(request)
 
 
 @app.exception_handler(BranchNotFoundError)

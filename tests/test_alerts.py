@@ -77,15 +77,19 @@ def test_revenue_concentration_alert_is_high(all_alerts: dict) -> None:
     assert "159,675.00 of 266,482.00" in conc[0]["message"]
 
 
-def test_vendor_balance_alerts_are_the_verified_top_five(all_alerts: dict) -> None:
-    got = {a["entity_id"]: a["value"] for a in all_alerts["alerts"] if a["type"] == "vendor_balance"}
-    assert got == {
+def test_vendor_balance_alerts_cover_every_large_balance(all_alerts: dict) -> None:
+    vendor = [a for a in all_alerts["alerts"] if a["type"] == "vendor_balance"]
+    high = {a["entity_id"]: a["value"] for a in vendor if a["severity"] == "high"}
+    # Every vendor over 300,000 gets its own alert; the cap of five that hid the rest is gone.
+    assert high == {
         "SUP-1793818121576-qliur": -401349.00,
         "SUP-1793302918356-av2i4": -401130.00,
         "SUP-1793817695463-0tywr": -329786.00,
-        "SUP-1793300477617-kqn70": -276165.00,
-        "SUP-1793379430224-rqv5u": -275205.00,
     }
+    summary = [a for a in vendor if a["severity"] == "medium"]
+    assert len(summary) == 1 and summary[0]["value"] == 25
+    # The 4th-largest balance (only in the ledger, no purchase documents) is named first in the summary.
+    assert "283,944" in summary[0]["message"]
 
 
 def test_stock_depletion_covers_the_four_zero_qty_products(all_alerts: dict) -> None:
@@ -121,10 +125,25 @@ def test_recommendations_are_tied_to_measured_numbers(warehouse: sqlite3.Connect
     assert ev["R1"]["items_manual_without_product_id"] == 2010 and ev["R1"]["share_pct"] == 100.0
     assert ev["R2"]["items_with_zero_cost_price"] == 2010
     assert ev["R3"]["top_customer_share_pct"] == pytest.approx(59.92, abs=0.005)
+    assert ev["R2"]["expenses"] == 57 and ev["R2"]["expenses_with_business_date"] == 0
+    assert ev["R3"]["account_early_invoices"] == 48 and ev["R3"]["early_invoices"] == 51
     assert ev["R4"]["unassigned_invoices"] == 27
-    assert ev["R5"]["invoices_without_sales_id"] == 171 and ev["R5"]["share_pct"] == 100.0
-    assert ev["R6"]["products_with_low_stock_unset"] == 181
-    assert ev["R7"]["suppliers_with_valid_phone"] == 15
+    assert ev["R4"]["invoices_without_sales_id"] == 171 and ev["R4"]["sales_id_empty_share_pct"] == 100.0
+    # Owner decision: evidence on both sides, revenue is not changed on a guess.
+    assert ev["R5"]["importer_invoices"] == 219 and ev["R5"]["collection_receipts"] == 120
+    assert ev["R5"]["settlements_cash_in"] == 58
+    assert ev["R6"]["products_with_low_stock_unset"] == 181 and ev["R6"]["sale_movements"] == 0
+    assert ev["R7"]["suppliers_with_valid_phone"] == 15 and ev["R7"]["vendors_over_threshold"] == 28
+    titles = {rec["id"]: rec["title"] for rec in r["recommendations"]}
+    assert "shared or back-filled" in titles["R3"]
+
+
+def test_discount_alert_shows_reason_and_softens_severity(all_alerts: dict) -> None:
+    disc = [a for a in all_alerts["alerts"] if a["type"] == "large_discount"]
+    assert len(disc) == 19
+    with_reason = [a for a in disc if "Reason recorded" in a["message"]]
+    assert with_reason and all(a["severity"] == "medium" for a in with_reason)
+    assert all("No reason recorded" in a["message"] for a in disc if a not in with_reason)
 
 
 def test_zero_subtotal_discount_is_flagged_as_full_discount() -> None:
@@ -151,10 +170,11 @@ def test_zero_subtotal_discount_is_flagged_as_full_discount() -> None:
 def test_vendor_alerts_respect_minimum_balance(all_alerts: dict) -> None:
     from src.analytics.alerts import VENDOR_MIN_BALANCE
 
-    vendor = [a for a in all_alerts["alerts"] if a["type"] == "vendor_balance"]
+    vendor = [a for a in all_alerts["alerts"] if a["type"] == "vendor_balance" and a["entity_id"]]
     assert vendor and all(abs(a["value"]) >= VENDOR_MIN_BALANCE for a in vendor)
 
 
 def test_salesid_evidence_counts_sales_invoices_only(warehouse: sqlite3.Connection) -> None:
-    r5 = next(r for r in get_recommendations(warehouse)["recommendations"] if r["id"] == "R5")
-    assert r5["evidence"]["invoices"] == 171
+    # Sales-rep evidence now sits in R4 (branch and sales rep): its base is the 171 sales invoices.
+    r4 = next(r for r in get_recommendations(warehouse)["recommendations"] if r["id"] == "R4")
+    assert r4["evidence"]["invoices"] == 171 and r4["evidence"]["invoices_without_sales_id"] == 171

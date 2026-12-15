@@ -525,3 +525,8 @@ dialog::backdrop { background: rgb(9 34 42 / .52); backdrop-filter: blur(6px); }
 }
 
 .kpis .unit { margin-inline-start: 7px; color: var(--coral); font: 800 13px var(--font); letter-spacing: .06em; }
+
+/* Sortable table headings: the whole heading is a button. */
+.th-sort { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; }
+.th-sort:focus-visible { outline: 3px solid color-mix(in srgb, var(--focus) 55%, transparent); outline-offset: 2px; border-radius: 4px; }
+th.num .th-sort { justify-content: flex-end; width: 100%; }

@@ -67,6 +67,12 @@ def data_coverage(conn: sqlite3.Connection) -> dict[str, Any]:
             "Sales = non-cancelled customer invoices only; purchase (importer/supplier) invoices are excluded.",
             "Invoice lines are typed by hand: items are grouped by name, and only ~12.7% match the product catalog.",
             "About 40% of sales invoices have no branch (branch id 'UNKNOWN').",
+            "OPEN QUESTION for the owner: importer invoices are treated as purchases, but their payments look like "
+            "money coming in; if they are wholesale sales, revenue is understated (see recommendation R0).",
+            "One customer account holds almost all invoices before December 2026; it may be a shared or back-filled "
+            "account, so customer concentration should be read with care.",
+            "Stock on hand is overstated: sales never reduce stock in the system.",
+            "Amounts are Egyptian pounds (EGP).",
         ],
     }
 
@@ -114,8 +120,16 @@ def demand_trend(conn: sqlite3.Connection, days: int = 14) -> dict[str, Any]:
     return item_demand_trend(conn, days=max(3, min(int(days), 35)))
 
 
-def segments(conn: sqlite3.Connection) -> dict[str, Any]:
-    return rfm.get_customer_segments(conn)
+def segments(conn: sqlite3.Connection, members_per_segment: int = 10) -> dict[str, Any]:
+    """Segment counts plus the names of the customers in each segment (largest spend first)."""
+    out = rfm.get_customer_segments(conn)
+    n = max(1, min(int(members_per_segment), 50))
+    by_seg: dict[str, list[dict[str, Any]]] = {}
+    for c in sorted(rfm.compute_rfm(conn)["customers"], key=lambda c: -c["monetary"]):
+        by_seg.setdefault(c["segment"], []).append(
+            {"customer_name": c["customer_name"], "frequency": c["frequency"], "monetary": c["monetary"]})
+    out["members"] = {seg: rows[:n] for seg, rows in by_seg.items()}
+    return out
 
 
 def top_customers(conn: sqlite3.Connection, limit: int = 10) -> dict[str, Any]:
@@ -139,8 +153,8 @@ def behavior(conn: sqlite3.Connection) -> dict[str, Any]:
     return customer_behavior(conn)
 
 
-def supplier_ranking(conn: sqlite3.Connection, limit: int = 10) -> dict[str, Any]:
-    r = suppliers.get_supplier_ranking(conn)
+def supplier_ranking(conn: sqlite3.Connection, limit: int = 10, sort_by: str = "purchases") -> dict[str, Any]:
+    r = suppliers.get_supplier_ranking(conn, sort_by=sort_by if sort_by in ("purchases", "balance") else "purchases")
     return {k: v for k, v in r.items() if k not in ("vendors", "channels")} | {"vendors": _limit(r["vendors"], limit)}
 
 
@@ -216,7 +230,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("get_item_demand_trend", "Items whose sales are rising or falling (last N days vs the N days before), "
          "and items that sold only once.", _obj({"days": {"type": "integer"}}), demand_trend, "Item demand trend"),
     Tool("get_customer_segments", "RFM customer segments (Champions, Loyal, Potential, New, At Risk) with counts, "
-         "revenue share, repeat purchase rate.", _obj(), segments, "Customer segments"),
+         "revenue share, repeat purchase rate, and the names of the customers in each segment.",
+         _obj({"members_per_segment": {"type": "integer"}}), segments, "Customer segments"),
     Tool("get_top_customers", "Top customers by spend with their share of revenue.",
          _obj({"limit": {"type": "integer"}}), top_customers, "Top customers"),
     Tool("find_customer", "Find customers by (part of) their name, Arabic or English.",
@@ -226,8 +241,11 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("get_customer_behavior", "Customers who are overdue for a purchase (possible churn), customers whose "
          "spend is growing, and whether there is enough history to judge churn.", _obj(), behavior,
          "Customer behaviour"),
-    Tool("get_supplier_ranking", "Suppliers and importers ranked by purchase amount, with ledger balance and "
-         "data-entry delay.", _obj({"limit": {"type": "integer"}}), supplier_ranking, "Supplier ranking"),
+    Tool("get_supplier_ranking", "Suppliers and importers ranked by purchase amount (sort_by='purchases') or by "
+         "size of ledger balance (sort_by='balance': USE THIS for highest balances / who we owe most), with ledger "
+         "balance (negative = we owe them) and data-entry delay.",
+         _obj({"limit": {"type": "integer"}, "sort_by": {"type": "string", "enum": ["purchases", "balance"]}}),
+         supplier_ranking, "Supplier ranking"),
     Tool("find_supplier", "Find suppliers by (part of) their name.", _obj({"name": {"type": "string"}}, ["name"]),
          find_supplier, "Supplier search"),
     Tool("get_supplier_detail", "One supplier's documents, ledger entries and entry delay.",

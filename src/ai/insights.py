@@ -18,8 +18,8 @@ import pandas as pd
 
 from src.analytics.alerts import detect_large_discounts, detect_sales_anomalies
 from src.analytics.forecast import get_restock_plan, get_sales_forecast
-from src.analytics.kpis import get_kpi_summary, get_sales_by_branch
-from src.analytics.rfm import get_top_customers
+from src.analytics.kpis import get_kpi_summary, get_sales_by_branch, non_product_keys
+from src.analytics.rfm import dominant_history_account, get_top_customers
 
 WINDOW_DAYS = 14
 EXCESS_COVER_DAYS = 180
@@ -112,6 +112,7 @@ def item_demand_trend(conn: sqlite3.Connection, days: int = WINDOW_DAYS, limit: 
         """,
         conn,
     )
+    lines = lines.loc[~lines["product_key"].isin(non_product_keys(conn))]
     _, last = sales_date_range(conn)
     if lines.empty or last is None:
         return {"as_of": last, "rising": [], "declining": [], "slow_movers": [], "items": 0}
@@ -163,7 +164,8 @@ def item_demand_trend(conn: sqlite3.Connection, days: int = WINDOW_DAYS, limit: 
         "slow_movers": [row(r) for _, r in slow.head(limit).iterrows()],
         "itemised_share_of_revenue_pct": round(float(itemised) / float(revenue) * 100.0, 1) if revenue else None,
         "method": f"Item sales in the last {days} days vs the {days} days before, from itemised invoice lines. "
-                  "Items are grouped by their typed name (lines carry no product id).",
+                  "Items are grouped by their typed name (lines carry no product id). Lump-sum lines (e.g. "
+                  "'total', 'discount') are not products and are left out.",
     }
 
 
@@ -279,17 +281,32 @@ def compute_insights(conn: sqlite3.Connection, backup_path: str | Path | None = 
 
     # Concentration on one customer.
     top = get_top_customers(conn, limit=1)
+    dom = dominant_history_account(conn)
+    shared = bool(dom and dom["flagged"] and top["customers"] and dom["customer_key"] == top["customers"][0]["customer_key"])
+    if shared:
+        out.append(_insight(
+            "shared_account", "customers", "One account holds almost all of the early sales history",
+            f"{dom['customer_name'] or dom['customer_key']} holds {dom['account_early_invoices']} of the "
+            f"{dom['early_invoices']} invoices dated before {dom['early_cutoff']} ({dom['account_early_share_pct']:.0f}%).",
+            "This pattern usually means a shared cash/walk-in account or history typed in under one name. If so, "
+            "the revenue concentration, the Champion segment and the early sales trend describe data entry, not a "
+            "single buyer.",
+            {k: dom[k] for k in ("customer_key", "early_cutoff", "early_invoices", "account_early_invoices",
+                                 "account_early_share_pct", "account_early_revenue")},
+            "Confirm who this account is before acting on customer concentration.", "high", "medium", "gap"))
     if top["customers"] and (top["top_customer_share_pct"] or 0) > 25:
         c = top["customers"][0]
         out.append(_insight(
             "customer_concentration", "customers", "One customer brings most of the revenue",
             f"{c['customer_name'] or c['customer_key']} accounts for {top['top_customer_share_pct']:.1f}% of all sales "
             f"({c['monetary']:,.0f} over {c['frequency']} invoices).",
-            "Losing or slowing this one account would remove most of the business's sales.",
+            "Losing or slowing this one account would remove most of the business's sales."
+            + (" But this account may be shared or back-filled (see the early-history insight)." if shared else ""),
             {"customer_key": c["customer_key"], "share_pct": top["top_customer_share_pct"],
              "revenue": c["monetary"], "invoices": c["frequency"]},
-            "Protect this account (terms, relationship owner) and grow the other customers' share.",
-            "high" if top["top_customer_share_pct"] > 50 else "medium", "high"))
+            "Confirm who this account is first; if it is one real buyer, protect it and grow the other customers' "
+            "share." if shared else "Protect this account (terms, relationship owner) and grow the other customers' share.",
+            "high" if top["top_customer_share_pct"] > 50 else "medium", "low" if shared else "high"))
 
     # Item demand.
     demand = item_demand_trend(conn)
@@ -338,10 +355,12 @@ def compute_insights(conn: sqlite3.Connection, backup_path: str | Path | None = 
             "stock_excess", "inventory", f"{len(inv['excess'])} products hold far more stock than they sell",
             f"{len(inv['excess'])} of {inv['products_with_demand_estimate']} products with measured sales have over "
             f"{EXCESS_COVER_DAYS} days of stock; the highest is {e['product_name']} with {e['days_of_cover']:,.0f} days.",
-            "Excess stock ties up cash and shelf space.",
+            "Excess stock ties up cash and shelf space, but these figures are likely overstated: sales never reduce "
+            "stock in the system and demand is only measured for products whose name matches a sale.",
             {"products": [p["product_name"] for p in inv["excess"]], "max_days_of_cover": e["days_of_cover"],
-             "threshold_days": EXCESS_COVER_DAYS},
-            "Pause reordering these products and consider a promotion.", "medium", "low"))
+             "threshold_days": EXCESS_COVER_DAYS, "on_hand_overstated": inv["on_hand_overstated"]},
+            "Count these products physically before changing any order; only then consider pausing reorders or a "
+            "promotion.", "medium", "low"))
 
     # Customers.
     cb = customer_behavior(conn)
@@ -403,17 +422,32 @@ def compute_insights(conn: sqlite3.Connection, backup_path: str | Path | None = 
              "share_pct": br["unassigned_share_pct"]},
             "Make branch a required field on invoices.", "medium", "high"))
 
-    # Forecast (clearly labelled as a forecast).
+    # Forecast (clearly labelled as a forecast). Only quoted when it beats simple baselines in the backtest.
     fc = get_sales_forecast(conn, days=WINDOW_DAYS)
     mq = fc["model_quality"]
-    out.append(_insight(
-        "forecast_sales", "forecast", f"Next {WINDOW_DAYS} days: about {fc['forecast_total']:,.0f} projected",
-        f"A straight-line trend over {mq['history_days']} days projects {fc['forecast_total']:,.0f} in sales for the "
-        f"next {WINDOW_DAYS} days. The model is marked unreliable.",
-        f"Only {mq['active_days']} of {mq['history_days']} days had sales, so the projection is a rough guide.",
-        {"forecast_total": fc["forecast_total"], "reliable": mq["reliable"], "r2": mq["r2"],
-         "mae_last_7_days": mq["mae_last_7_days"], "active_days": mq["active_days"]},
-        "Do not plan purchasing on this number; use it only as a rough guide.", "info", "insufficient", "forecast"))
+    bt = mq.get("backtest") or {}
+    if mq.get("projection_usable"):
+        out.append(_insight(
+            "forecast_sales", "forecast", f"Next {WINDOW_DAYS} days: about {fc['forecast_total']:,.0f} projected",
+            f"A straight-line trend over {mq['history_days']} days projects {fc['forecast_total']:,.0f} in sales for "
+            f"the next {WINDOW_DAYS} days, and beat simple averages in a backtest.",
+            f"Only {mq['active_days']} of {mq['history_days']} days had sales, so treat it as a rough guide.",
+            {"forecast_total": fc["forecast_total"], "reliable": mq["reliable"], "r2": mq["r2"],
+             "backtest_trend_rank": bt.get("trend_rank"), "active_days": mq["active_days"]},
+            "Use it as a rough guide only.", "info", "low", "forecast"))
+    else:
+        out.append(_insight(
+            "forecast_sales", "forecast", "No dependable sales forecast yet",
+            f"Tested on {bt.get('origins', 0)} past forecasts, the trend line ranked {bt.get('trend_rank')} of "
+            f"{bt.get('methods_compared')} methods; the best was {bt.get('best_method')}. No projected total is given.",
+            f"Only {mq['active_days']} of {mq['history_days']} days had sales, with most volume in the final week.",
+            {"reliable": mq["reliable"], "projection_usable": False, "backtest_trend_rank": bt.get("trend_rank"),
+             "backtest_methods": bt.get("methods_compared"), "backtest_best_method": bt.get("best_method"),
+             "trend_mae": (bt.get("mae") or {}).get("linear_trend"),
+             "best_mae": (bt.get("mae") or {}).get(bt.get("best_method")) if bt.get("best_method") else None,
+             "active_days": mq["active_days"]},
+            "Plan purchasing from actual recent sales, not a projection. Revisit after a few months of regular sales.",
+            "info", "insufficient", "gap"))
 
     # Known gaps.
     out.append(_insight(

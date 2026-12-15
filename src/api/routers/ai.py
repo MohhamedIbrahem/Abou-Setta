@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from src.ai import assistant
 from src.ai.insights import compute_insights
 from src.api.db import get_db
+from src.api.security import ai_rate_limit
 from src.api.schemas import (
     AIStatus,
     ChatRequest,
@@ -47,12 +48,13 @@ def summarize(
     body: InsightsSummaryRequest,
     conn: sqlite3.Connection = Depends(get_db),
     client: Any = Depends(get_ai_client),
+    _: None = Depends(ai_rate_limit),
 ) -> dict[str, Any]:
     """Gemini writes a short brief of the computed insights, using only their numbers."""
     try:
         return assistant.summarize_insights(conn, lang=body.lang, client=client)
     except assistant.AssistantError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -60,6 +62,7 @@ def chat(
     body: ChatRequest,
     conn: sqlite3.Connection = Depends(get_db),
     client: Any = Depends(get_ai_client),
+    _: None = Depends(ai_rate_limit),
 ) -> dict[str, Any]:
     """Answer the last user message. Send the whole conversation each time (the server keeps no state).
     Gemini picks read-only analytics tools; every number in the answer comes from them."""
@@ -68,4 +71,4 @@ def chat(
     try:
         return assistant.chat(conn, [m.model_dump() for m in body.messages], client=client)
     except assistant.AssistantError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc

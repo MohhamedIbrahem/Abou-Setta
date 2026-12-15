@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -14,6 +14,26 @@ from src.extract import DEFAULT_BACKUP_PATH, load_backup
 from src.model import AMOUNT_ONLY_KEY, UNKNOWN_STORE_KEY
 
 VALID_TREND_FREQS: tuple[str, ...] = ("day", "week")
+
+# Whole line names (after Arabic normalisation) that are lump sums, not products: "total", "sum", "discount",
+# "shipping". Lines with these names are left out of item rankings and demand trends; their sales stay in revenue.
+NON_PRODUCT_LINE_NAMES: frozenset[str] = frozenset({
+    "\u0627\u0644\u0627\u062c\u0645\u0627\u0644\u064a", "\u0627\u062c\u0645\u0627\u0644\u064a",
+    "\u0627\u0644\u0645\u062c\u0645\u0648\u0639", "\u0645\u062c\u0645\u0648\u0639",
+    "\u062e\u0635\u0645", "\u0627\u0644\u062e\u0635\u0645",
+    "\u0634\u062d\u0646", "\u0627\u0644\u0634\u062d\u0646",
+    "\u0645\u0635\u0627\u0631\u064a\u0641 \u0634\u062d\u0646",
+    "\u0645\u0635\u0627\u0631\u064a\u0641 \u0627\u0644\u0634\u062d\u0646",
+    "total", "grand total", "subtotal", "sum", "discount", "shipping",
+})
+
+
+def non_product_keys(conn: sqlite3.Connection) -> set[str]:
+    """Dim_Product keys whose name is a lump-sum label (see NON_PRODUCT_LINE_NAMES), not a product."""
+    from src.clean import normalize_arabic
+
+    rows = conn.execute("SELECT product_key, product_name FROM Dim_Product").fetchall()
+    return {str(k) for k, n in rows if normalize_arabic(n).lower() in NON_PRODUCT_LINE_NAMES}
 
 
 class BranchNotFoundError(LookupError):
@@ -128,37 +148,59 @@ def _filter_df_by_date(
     return df.loc[mask]
 
 
+def _wow_windows(
+    conn: sqlite3.Connection, start_str: str | None, end_str: str | None
+) -> tuple[tuple[str, str], tuple[str, str]] | None:
+    """The last 7 days of the selection and the 7 days before them.
+
+    The selection ends on end_date, or on the last sales date when that is earlier (or no end_date is given).
+    Returns None when the previous 7 days fall before start_date, i.e. the selection is too short to compare.
+    """
+    last = conn.execute(
+        "SELECT MAX(d.date) FROM Fact_Sales_Invoice AS i JOIN Dim_Date AS d ON i.date_key = d.date_key"
+    ).fetchone()[0]
+    if last is None:
+        return None
+    end = min(str(last), end_str) if end_str else str(last)
+    end_d = date.fromisoformat(end)
+    cur = ((end_d - timedelta(days=6)).isoformat(), end)
+    prev = ((end_d - timedelta(days=13)).isoformat(), (end_d - timedelta(days=7)).isoformat())
+    if start_str is not None and prev[0] < start_str:
+        return None
+    return cur, prev
+
+
 def _compute_wow_growth(
     conn: sqlite3.Connection,
     start_str: str | None,
     end_str: str | None,
     branch_id: str | None,
-) -> float | None:
-    where_sql, params = _build_where("d", "i", start_str, end_str, branch_id)
-    rows = conn.execute(
-        f"""
-        SELECT d.date, i.total
-        FROM Fact_Sales_Invoice AS i
-        JOIN Dim_Date AS d ON i.date_key = d.date_key
-        {where_sql}
-        """,
-        params,
-    ).fetchall()
+) -> tuple[float | None, dict[str, Any] | None]:
+    """Week-over-week growth: revenue in the last 7 days vs the 7 days before (calendar days, zeros included).
 
-    weekly_totals: dict[tuple[int, int, str], float] = {}
-    for row in rows:
-        wk = _iso_week_key(str(row[0]))
-        weekly_totals[wk] = weekly_totals.get(wk, 0.0) + float(row[1] or 0.0)
+    One definition is used everywhere (KPI card, insights, assistant), so a partial ISO week or a gap of empty
+    weeks can no longer be compared against a full week.
+    """
+    windows = _wow_windows(conn, start_str, end_str)
+    if windows is None:
+        return None, None
 
-    if len(weekly_totals) < 2:
-        return None
+    def revenue(a: str, b: str) -> float:
+        where_sql, params = _build_where("d", "i", a, b, branch_id)
+        row = conn.execute(
+            f"SELECT COALESCE(SUM(i.total), 0.0) FROM Fact_Sales_Invoice AS i "
+            f"JOIN Dim_Date AS d ON i.date_key = d.date_key {where_sql}",
+            params,
+        ).fetchone()
+        return float(row[0] or 0.0)
 
-    ordered_keys = sorted(weekly_totals.keys())
-    prev_rev = weekly_totals[ordered_keys[-2]]
-    curr_rev = weekly_totals[ordered_keys[-1]]
-    if prev_rev == 0.0:
-        return None
-    return round(((curr_rev - prev_rev) / prev_rev) * 100.0, 2)
+    (c0, c1), (p0, p1) = windows
+    cur, prev = revenue(c0, c1), revenue(p0, p1)
+    basis = {"current_window": [c0, c1], "previous_window": [p0, p1],
+             "current_revenue": round(cur, 2), "previous_revenue": round(prev, 2)}
+    if prev == 0.0:
+        return None, basis
+    return round(((cur - prev) / prev) * 100.0, 2), basis
 
 
 def _load_customer_keys(conn: sqlite3.Connection) -> set[str]:
@@ -277,7 +319,7 @@ def get_kpi_summary(
     orders = int(row[0] or 0)
     revenue = round(float(row[1] or 0.0), 2)
     aov = round(revenue / orders, 2) if orders > 0 else None
-    wow_growth = _compute_wow_growth(conn, start_str, end_str, validated_branch)
+    wow_growth, wow_basis = _compute_wow_growth(conn, start_str, end_str, validated_branch)
 
     expenses_df = _get_raw_store("expenses", expenses, backup_path)
     returns_df = _get_raw_store("returns", returns, backup_path)
@@ -298,6 +340,7 @@ def get_kpi_summary(
         "importer_refunds_excluded": importer_refunds_excluded,
         "net_after_expenses": net_after_expenses,
         "wow_growth": wow_growth,
+        "wow_basis": wow_basis,
         "gross_profit": None,
         "conversion_rate": None,
         "data_caveats": _build_kpi_caveats(
@@ -427,6 +470,7 @@ def get_sales_by_branch(
 
     total_orders = sum(int(r[2] or 0) for r in rows)
     total_revenue = round(sum(float(r[3] or 0.0) for r in rows), 2)
+    assigned_revenue = sum(float(r[3] or 0.0) for r in rows if str(r[0]) != UNKNOWN_STORE_KEY)
 
     branches: list[dict[str, Any]] = []
     unassigned_orders = 0
@@ -448,6 +492,9 @@ def get_sales_by_branch(
                 "revenue": b_rev,
                 "aov": round(b_rev / b_orders, 2) if b_orders > 0 else None,
                 "revenue_share_pct": round((b_rev / total_revenue) * 100.0, 2) if total_revenue > 0 else 0.0,
+                "share_of_assigned_pct": (
+                    round((b_rev / assigned_revenue) * 100.0, 2) if assigned_revenue > 0 and not is_unassigned else None
+                ),
                 "is_unassigned": is_unassigned,
             }
         )
@@ -467,7 +514,8 @@ def get_sales_by_branch(
         "branches": branches,
         "caveat": (
             "Branch coverage is incomplete: invoices with an empty branchId are assigned to "
-            "'UNKNOWN' ('Unassigned') rather than omitted (~40% of total revenue unfiltered)."
+            "'UNKNOWN' ('Unassigned') rather than omitted (~40% of total revenue unfiltered). revenue_share_pct is "
+            "the share of ALL revenue; share_of_assigned_pct is the share of revenue that has a branch."
         ),
     }
 
@@ -501,6 +549,19 @@ def get_top_products(
         [AMOUNT_ONLY_KEY, AMOUNT_ONLY_KEY, AMOUNT_ONLY_KEY, *params],
     ).fetchone()
 
+    excluded = sorted(non_product_keys(conn))
+    excl_sql = f" AND p.product_key NOT IN ({','.join('?' * len(excluded))})" if excluded else ""
+    excl_row = conn.execute(
+        f"""
+        SELECT COUNT(*), COALESCE(SUM(f.sales_amount), 0.0)
+        FROM Fact_Sales AS f
+        JOIN Dim_Product AS p ON f.product_key = p.product_key
+        JOIN Dim_Date AS d ON f.date_key = d.date_key
+        {filter_clause} p.product_key IN ({','.join('?' * len(excluded)) or "''"})
+        """,
+        [*params, *excluded],
+    ).fetchone()
+
     item_lines = int(coverage_row[0] or 0)
     matched_lines = int(coverage_row[1] or 0)
     excluded_amount_only_sales = round(float(coverage_row[2] or 0.0), 2)
@@ -519,12 +580,12 @@ def get_top_products(
         FROM Fact_Sales AS f
         JOIN Dim_Product AS p ON f.product_key = p.product_key
         JOIN Dim_Date AS d ON f.date_key = d.date_key
-        {filter_clause} p.product_key != ?
+        {filter_clause} p.product_key != ?{excl_sql}
         GROUP BY p.product_key, p.product_name, p.source, p.catalog_match
         ORDER BY gross_sales DESC, line_count DESC, p.product_key ASC
         LIMIT ?
         """,
-        [*params, AMOUNT_ONLY_KEY, limit],
+        [*params, AMOUNT_ONLY_KEY, *excluded, limit],
     ).fetchall()
 
     products = [
@@ -547,10 +608,14 @@ def get_top_products(
         "branch_id": validated_branch,
         "catalog_coverage_pct": catalog_coverage_pct,
         "excluded_amount_only_sales": excluded_amount_only_sales,
+        "excluded_non_product_lines": int(excl_row[0] or 0),
+        "excluded_non_product_sales": round(float(excl_row[1] or 0.0), 2),
         "products": products,
         "caveat": (
             "All invoice items are manual (MANUAL-*) with empty productId; normalized-name catalog matching "
             "covers only ~12.7% of sales lines unfiltered. Figures represent pre-discount line gross_sales "
-            "and exclude amountOnly invoices lacking item breakdown."
+            "and exclude amountOnly invoices lacking item breakdown. Lines whose whole name is a lump-sum label "
+            "(e.g. 'total', 'discount', 'shipping') are not products and are excluded (excluded_non_product_*); "
+            "their amounts are still part of revenue."
         ),
     }

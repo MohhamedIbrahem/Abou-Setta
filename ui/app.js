@@ -18,15 +18,26 @@ class ApiError extends Error {
   constructor(status, detail) { super(detail); this.status = status; }
 }
 
-async function api(path, params = {}, payload) {
+const KEY_STORE = "abou-setta-api-key";
+
+async function api(path, params = {}, payload, retried = false) {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v != null));
   const url = q.toString() ? `${path}?${q}` : path;
+  const headers = {};
+  const key = localStorage.getItem(KEY_STORE);
+  if (key) headers["X-API-Key"] = key;
+  if (payload !== undefined) headers["Content-Type"] = "application/json";
   let res;
   try {
-    res = await fetch(url, payload === undefined ? undefined
-      : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    res = await fetch(url, payload === undefined ? { headers }
+      : { method: "POST", headers, body: JSON.stringify(payload) });
   } catch {
     throw new ApiError(0, "The API is not reachable. Start it with: uvicorn src.api.main:app --reload, then reload this page.");
+  }
+  if (res.status === 401 && !retried) {
+    // The server was started with ABOSETTA_API_KEY: ask for it once and keep it in this browser.
+    const entered = prompt("This dashboard is protected. Enter the API key:");
+    if (entered) { localStorage.setItem(KEY_STORE, entered.trim()); return api(path, params, payload, true); }
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -62,9 +73,28 @@ const hideTip = () => { tip.hidden = true; };
 /**
  * cols: [{ key, label, num?, ar?, fmt?(value,row) }]. onRow(row) makes rows clickable (Enter/Space too).
  */
-function table(el, cols, rows, { onRow, empty = "Nothing to show." } = {}) {
+function table(el, cols, rows, opts = {}) {
+  const { onRow, empty = "Nothing to show." } = opts;
+  el._rows = rows;  // kept so a header click can re-sort the same rows
   if (!rows.length) { el.innerHTML = `<p class="empty-state">${esc(empty)}</p>`; return; }
-  const head = cols.map((c) => `<th scope="col" class="${c.num ? "num" : ""}">${esc(c.label)}</th>`).join("");
+  const st = el._sort;
+  if (st && cols[st.col]) {
+    const c = cols[st.col];
+    const val = (r) => (c.sort ? c.sort(r[c.key], r) : r[c.key]);
+    rows = [...rows].sort((a, b) => {
+      const x = val(a), y = val(b);
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      const d = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ar");
+      return st.dir * d;
+    });
+  }
+  const head = cols.map((c, i) => {
+    const sorted = st && st.col === i ? (st.dir > 0 ? "ascending" : "descending") : "none";
+    const arrow = sorted === "ascending" ? " \u25b2" : sorted === "descending" ? " \u25bc" : "";
+    return `<th scope="col" class="${c.num ? "num" : ""}" aria-sort="${sorted}"><button type="button" class="th-sort" data-col="${i}">${esc(c.label)}<span aria-hidden="true">${arrow}</span></button></th>`;
+  }).join("");
   const body = rows.map((r, i) => {
     const cells = cols.map((c) => {
       const raw = r[c.key];
@@ -74,6 +104,14 @@ function table(el, cols, rows, { onRow, empty = "Nothing to show." } = {}) {
     return onRow ? `<tr class="clickable" tabindex="0" data-i="${i}">${cells}</tr>` : `<tr>${cells}</tr>`;
   }).join("");
   el.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  el.querySelectorAll(".th-sort").forEach((b) => b.addEventListener("click", () => {
+    const col = Number(b.dataset.col);
+    const c = cols[col];
+    // Numbers start largest-first, text starts A-Z; a second click reverses.
+    const first = c.num ? -1 : 1;
+    el._sort = el._sort && el._sort.col === col ? { col, dir: -el._sort.dir } : { col, dir: first };
+    table(el, cols, el._rows, opts);
+  }));
   if (onRow) {
     el.querySelectorAll("tr.clickable").forEach((tr) => {
       const go = () => onRow(rows[Number(tr.dataset.i)]);
@@ -237,7 +275,7 @@ function route() {
     setProgress("loading");
     loaders[name]()
       .then(() => setProgress("done"))
-      .catch((err) => { setProgress("done"); fail(err); });
+      .catch((err) => { setProgress("done"); loaded.delete(name); fail(err); });
   } else {
     // Charts drawn while hidden have no width; redraw now that the view is visible.
     document.querySelectorAll(`#view-${name} .chart`).forEach((c) => c._draw && c._draw());
@@ -254,11 +292,22 @@ function fail(err) {
 const filters = $("#filters");
 const filterValues = () => Object.fromEntries(new FormData(filters));
 
+const DATA_RANGE = { first: null, last: null };
+
+/** Remember the sales date range and show the last data date in the header pill. */
+function setDataRange(fc) {
+  DATA_RANGE.first = fc.history_start;
+  DATA_RANGE.last = fc.history_end;
+  const badge = $(".data-badge");
+  if (badge && fc.history_end) badge.lastChild.textContent = `Data to ${dayYear(fc.history_end)}`;
+}
+
 async function initSales() {
   const [branches, fc] = await Promise.all([api("/sales/by-branch"), api("/forecast/sales", { days: 1 })]);
   const sel = filters.elements.branch_id;
   for (const b of branches.branches) sel.add(new Option(b.branch_name, b.branch_id));
   renderCalendar(fc.history);
+  setDataRange(fc);
   filters.addEventListener("change", () => loadSales());
   filters.addEventListener("reset", () => setTimeout(() => loadSales(), 0));
   await loadSales();
@@ -285,6 +334,10 @@ async function loadSales() {
     throw e;
   }
 
+  if ((p.end_date && DATA_RANGE.first && p.end_date < DATA_RANGE.first) ||
+      (p.start_date && DATA_RANGE.last && p.start_date > DATA_RANGE.last)) {
+    err.textContent = `There is no sales data in this range. The data runs from ${dayYear(DATA_RANGE.first)} to ${dayYear(DATA_RANGE.last)}.`;
+  }
   const range = p.start_date || p.end_date
     ? `${p.start_date ? dayYear(p.start_date) : "the first sale"} to ${p.end_date ? dayYear(p.end_date) : "the last sale"}`
     : "2 Oct to 10 Dec 2026";
@@ -299,7 +352,7 @@ async function loadSales() {
   $("#kpis").innerHTML = [
     kpi("Average invoice", `${fmt(summary.aov)}<span class="unit">EGP</span>`),
     kpi("Revenue minus expenses", `${fmt(summary.net_after_expenses)}<span class="unit">EGP</span>`, p.branch_id || p.start_date || p.end_date ? "Expenses are not split by branch or date" : null),
-    kpi("Week-over-week growth", summary.wow_growth == null ? "\u2013" : `${summary.wow_growth > 0 ? "+" : ""}${pct(summary.wow_growth)}`, "Last two weeks with sales"),
+    kpi("Week-over-week growth", summary.wow_growth == null ? "\u2013" : `${summary.wow_growth > 0 ? "+" : ""}${pct(summary.wow_growth)}`, "Last 7 days vs the 7 days before"),
     kpi("Customer returns", pct(summary.return_rate), "No customer returns recorded"),
     kpi("Gross profit", "Not in the data", "Invoice lines carry no cost", true),
   ].join("");
@@ -436,7 +489,9 @@ async function openCustomer(id) {
 loaders.suppliers = async () => {
   const [rank, trend] = await Promise.all([api("/suppliers/ranking"), api("/suppliers/purchase-trend")]);
   $("#suppliers-lede").textContent =
-    `${rank.vendors_with_transactions} of ${rank.vendors_total} suppliers and importers have purchases on record. ` +
+    `${rank.vendors_with_transactions} of ${rank.vendors_total} suppliers and importers have purchases on record; ` +
+    `${rank.vendors_ledger_only} more have only ledger balances and are listed too (some of the largest balances are there). ` +
+    "Select a column heading to sort, e.g. Ledger balance. " +
     `Lead time is not recorded anywhere, so the delay column below is the gap between a document's date and the day it was entered.`;
   const el = $("#chart-purchases");
   const series = [
@@ -464,7 +519,7 @@ loaders.suppliers = async () => {
     { key: "document_count", label: "Documents", num: true, fmt },
     { key: "purchase_amount", label: "Purchases", num: true, fmt },
     { key: "mean_data_entry_lag_days", label: "Entry delay (days)", num: true, fmt: fmt2 },
-    { key: "ledger_balance", label: "Ledger balance", num: true, fmt: (v, r) => (v == null ? "\u2013" : `${fmt(Math.abs(v))} <span class="muted">${dir[r.balance_direction] || ""}</span>`) },
+    { key: "ledger_balance", label: "Ledger balance", num: true, sort: (v) => (v == null ? null : Math.abs(v)), fmt: (v, r) => (v == null ? "\u2013" : `${fmt(Math.abs(v))} <span class="muted">${dir[r.balance_direction] || ""}</span>`) },
   ], rank.vendors, { onRow: (r) => openSupplier(r.supplier_id).catch(fail) });
 };
 
@@ -510,6 +565,13 @@ loaders.forecast = async () => {
     tipHtml: (r) => `<b>${r.weekday}</b><br>Average ${fmt(r.mean_revenue_all_days)} a day<br>Sales on ${r.active_days} of ${r.days_in_range} ${r.weekday}s<br>${pct(r.revenue_share_pct)} of revenue`,
     height: 220,
   });
+  el.parentElement.querySelector(".weekday-note")?.remove();
+  if (!wd.reliable) {
+    const n = document.createElement("p");
+    n.className = "note weekday-note";
+    n.textContent = `Not a stable pattern yet: some weekdays have sales on only ${wd.min_active_days_per_weekday} days, so one big day moves the average a lot.`;
+    el.before(n);
+  }
   dataTable(el, [
     { key: "weekday", label: "Weekday" },
     { key: "mean_revenue_all_days", label: "Average a day", num: true, fmt },
@@ -535,7 +597,11 @@ async function loadForecast() {
   const mq = fc.model_quality;
   $("#forecast-warning").innerHTML = `${ICONS.warning}<div><p><b>Treat this as a demonstration, not a plan.</b></p><p>${esc(mq.statement)}</p></div>`;
   $("#forecast-stats").innerHTML = [
-    ["Projected sales", `${fmt(fc.forecast_total)}<span class="unit">EGP</span>`, `Next ${days} days`],
+    mq.projection_usable
+      ? ["Projected sales", `${fmt(fc.forecast_total)}<span class="unit">EGP</span>`, `Next ${days} days`]
+      : ["Projected sales", "Not shown", mq.backtest && mq.backtest.origins
+        ? `Tested on ${mq.backtest.origins} past forecasts, the trend did worse than simple averages`
+        : "Not enough history to test the trend"],
     ["Average error, last 7 days", `${fmt(mq.mae_last_7_days)}<span class="unit">EGP</span>`, `Predicting the average instead: ${fmt(mq.baseline_mae_last_7_days)}`],
     ["Fit of the trend line (R\u00b2)", mq.r2 == null ? "\u2013" : fmt2(mq.r2), "1.0 would be a perfect fit"],
     ["Days with sales", `${mq.active_days} of ${mq.history_days}`, null],
@@ -792,11 +858,12 @@ async function ask(question) {
     const r = await api("/ai/chat", {}, { messages: chat.messages });
     pending.remove();
     addMessage("assistant", r.answer, r);
-    chat.messages.push({ role: "assistant", content: r.answer });
+    // facts = the data behind this answer; sending it back lets follow-up questions ("how much did they spend?") resolve.
+    chat.messages.push(r.facts ? { role: "assistant", content: r.answer, facts: r.facts } : { role: "assistant", content: r.answer });
   } catch (e) {
     pending.remove();
     chat.messages.pop();
-    addMessage("error", e.status === 503 ? e.message : `The assistant couldn't answer. ${e.message}`);
+    addMessage("error", e.status === 503 || e.status === 429 ? e.message : `The assistant couldn't answer. ${e.message}`);
   } finally {
     chat.busy = false;
     $("#chat-send").disabled = false;
@@ -904,6 +971,7 @@ function initThemeToggle() {
       return;
     }
   } catch (e) { fail(e); return; }
+  api("/forecast/sales", { days: 1 }).then(setDataRange).catch(() => {});
   addEventListener("hashchange", route);
   route();
 })();
