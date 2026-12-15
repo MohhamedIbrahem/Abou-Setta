@@ -11,7 +11,6 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const day = (iso) => { const [, m, d] = String(iso).slice(0, 10).split("-").map(Number); return `${d} ${MONTHS[m - 1]}`; };
 const dayYear = (iso) => `${day(iso)} ${iso.slice(0, 4)}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /* ------------------------------------------------------------------ API */
 
@@ -64,7 +63,7 @@ const hideTip = () => { tip.hidden = true; };
  * cols: [{ key, label, num?, ar?, fmt?(value,row) }]. onRow(row) makes rows clickable (Enter/Space too).
  */
 function table(el, cols, rows, { onRow, empty = "Nothing to show." } = {}) {
-  if (!rows.length) { el.innerHTML = `<p class="note">${esc(empty)}</p>`; return; }
+  if (!rows.length) { el.innerHTML = `<p class="empty-state">${esc(empty)}</p>`; return; }
   const head = cols.map((c) => `<th scope="col" class="${c.num ? "num" : ""}">${esc(c.label)}</th>`).join("");
   const body = rows.map((r, i) => {
     const cells = cols.map((c) => {
@@ -99,7 +98,11 @@ function dataTable(el, cols, rows) {
 const SVGNS = "http://www.w3.org/2000/svg";
 function s(tag, attrs = {}, parent) {
   const n = document.createElementNS(SVGNS, tag);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attrs)) {
+    // CSS variables only work through style, and painting with them makes charts follow the theme live.
+    if ((k === "fill" || k === "stroke") && String(v).startsWith("var(")) n.style[k] = v;
+    else n.setAttribute(k, v);
+  }
   if (parent) parent.appendChild(n);
   return n;
 }
@@ -212,17 +215,29 @@ const VIEWS = ["sales", "assistant", "customers", "suppliers", "forecast", "aler
 const loaded = new Set();
 const loaders = {};
 
+function setProgress(state) {
+  const bar = $("#page-progress");
+  if (!bar) return;
+  bar.className = `page-progress ${state}`;
+  if (state === "done") setTimeout(() => { bar.className = "page-progress"; }, 350);
+}
+
 function route() {
   const name = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "sales";
+  document.body.dataset.view = name;
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== name;
   document.querySelectorAll("nav a").forEach((a) => {
     if (a.getAttribute("href") === `#${name}`) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  document.title = `${name[0].toUpperCase()}${name.slice(1)} \u00b7 AboSetta sales desk`;
+  document.title = `${name[0].toUpperCase()}${name.slice(1)} \u00b7 Abou Setta`;
+  window.scrollTo({ top: 0, behavior: "smooth" });
   if (!loaded.has(name)) {
     loaded.add(name);
-    loaders[name]().catch(fail);
+    setProgress("loading");
+    loaders[name]()
+      .then(() => setProgress("done"))
+      .catch((err) => { setProgress("done"); fail(err); });
   } else {
     // Charts drawn while hidden have no width; redraw now that the view is visible.
     document.querySelectorAll(`#view-${name} .chart`).forEach((c) => c._draw && c._draw());
@@ -282,8 +297,8 @@ async function loadSales() {
   const kpi = (label, value, sub, na = false) =>
     `<div><dt>${esc(label)}</dt><dd class="${na ? "na" : ""}">${value}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</dd></div>`;
   $("#kpis").innerHTML = [
-    kpi("Average invoice", fmt(summary.aov)),
-    kpi("Revenue minus expenses", fmt(summary.net_after_expenses), p.branch_id || p.start_date || p.end_date ? "Expenses are not split by branch or date" : null),
+    kpi("Average invoice", `${fmt(summary.aov)}<span class="unit">EGP</span>`),
+    kpi("Revenue minus expenses", `${fmt(summary.net_after_expenses)}<span class="unit">EGP</span>`, p.branch_id || p.start_date || p.end_date ? "Expenses are not split by branch or date" : null),
     kpi("Week-over-week growth", summary.wow_growth == null ? "\u2013" : `${summary.wow_growth > 0 ? "+" : ""}${pct(summary.wow_growth)}`, "Last two weeks with sales"),
     kpi("Customer returns", pct(summary.return_rate), "No customer returns recorded"),
     kpi("Gross profit", "Not in the data", "Invoice lines carry no cost", true),
@@ -292,7 +307,7 @@ async function loadSales() {
 
   const weekly = $("#chart-weekly");
   weekly.nextElementSibling?.matches("details.data") && weekly.nextElementSibling.remove();
-  const s1 = cssVar("--s1");
+  const s1 = "var(--s1)";
   barChart(weekly, trend.points, {
     label: (r) => r.period.replace(/^\d{4}-/, ""),
     series: [{ key: "revenue", label: "Revenue", color: s1 }],
@@ -425,8 +440,8 @@ loaders.suppliers = async () => {
     `Lead time is not recorded anywhere, so the delay column below is the gap between a document's date and the day it was entered.`;
   const el = $("#chart-purchases");
   const series = [
-    { key: "supplier_purchase_amount", label: "Supplier purchases", color: cssVar("--s1") },
-    { key: "importer_invoice_amount", label: "Importer invoices", color: cssVar("--s2") },
+    { key: "supplier_purchase_amount", label: "Supplier purchases", color: "var(--s1)" },
+    { key: "importer_invoice_amount", label: "Importer invoices", color: "var(--s2)" },
   ];
   legend(el, series.map((sr) => ({ label: sr.label, color: sr.color })));
   barChart(el, trend.points, {
@@ -490,7 +505,7 @@ loaders.forecast = async () => {
   const el = $("#chart-weekday");
   barChart(el, wd.weekdays, {
     label: (r) => r.weekday.slice(0, 3),
-    series: [{ key: "mean_revenue_all_days", label: "Average", color: cssVar("--s1") }],
+    series: [{ key: "mean_revenue_all_days", label: "Average", color: "var(--s1)" }],
     ariaLabel: `Average daily sales by weekday. Highest ${wd.highest_weekday}, lowest ${wd.lowest_weekday}.`,
     tipHtml: (r) => `<b>${r.weekday}</b><br>Average ${fmt(r.mean_revenue_all_days)} a day<br>Sales on ${r.active_days} of ${r.days_in_range} ${r.weekday}s<br>${pct(r.revenue_share_pct)} of revenue`,
     height: 220,
@@ -520,8 +535,8 @@ async function loadForecast() {
   const mq = fc.model_quality;
   $("#forecast-warning").innerHTML = `${ICONS.warning}<div><p><b>Treat this as a demonstration, not a plan.</b></p><p>${esc(mq.statement)}</p></div>`;
   $("#forecast-stats").innerHTML = [
-    ["Projected sales", fmt(fc.forecast_total), `Next ${days} days`],
-    ["Average error, last 7 days", fmt(mq.mae_last_7_days), `Predicting the average instead: ${fmt(mq.baseline_mae_last_7_days)}`],
+    ["Projected sales", `${fmt(fc.forecast_total)}<span class="unit">EGP</span>`, `Next ${days} days`],
+    ["Average error, last 7 days", `${fmt(mq.mae_last_7_days)}<span class="unit">EGP</span>`, `Predicting the average instead: ${fmt(mq.baseline_mae_last_7_days)}`],
     ["Fit of the trend line (R\u00b2)", mq.r2 == null ? "\u2013" : fmt2(mq.r2), "1.0 would be a perfect fit"],
     ["Days with sales", `${mq.active_days} of ${mq.history_days}`, null],
   ].map(([l, v, sub]) => `<div><dt>${esc(l)}</dt><dd>${v}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</dd></div>`).join("");
@@ -530,7 +545,7 @@ async function loadForecast() {
 
 function forecastChart(el, fc) {
   el.parentElement.querySelectorAll(".legend, details.data").forEach((n) => n.remove());
-  const colors = { day: cssVar("--ink-3"), ma: cssVar("--s1"), fc: cssVar("--s2") };
+  const colors = { day: "var(--ink-3)", ma: "var(--s1)", fc: "var(--s2)" };
   legend(el, [
     { label: "Daily sales", color: colors.day },
     { label: "7-day average", color: colors.ma, kind: "line" },
@@ -555,7 +570,7 @@ function forecastChart(el, fc) {
     s("polyline", { points: line("ma", 0, split), fill: "none", stroke: colors.ma, "stroke-width": 2, "stroke-linejoin": "round" }, g);
     s("polyline", { points: line("pred", split, pts.length), fill: "none", stroke: colors.fc, "stroke-width": 2, "stroke-dasharray": "5 4" }, g);
     const xs = x(split) - band / 2;
-    s("line", { x1: xs, x2: xs, y1: 0, y2: ih, stroke: cssVar("--ink-2"), "stroke-dasharray": "2 3" }, g);
+    s("line", { x1: xs, x2: xs, y1: 0, y2: ih, stroke: "var(--ink-2)", "stroke-dasharray": "2 3" }, g);
     const lab = s("text", { x: xs + 6, y: 10 }, g);
     lab.textContent = "Projection";
     pts.forEach((p, i) => {
@@ -565,7 +580,7 @@ function forecastChart(el, fc) {
       }
     });
     s("line", { class: "baseline", x1: 0, x2: iw, y1: ih, y2: ih }, g);
-    const cross = s("line", { y1: 0, y2: ih, stroke: cssVar("--ink-2"), visibility: "hidden" }, g);
+    const cross = s("line", { y1: 0, y2: ih, stroke: "var(--ink-2)", visibility: "hidden" }, g);
     const hit = s("rect", { class: "hit", x: 0, y: 0, width: iw, height: ih }, g);
     hit.addEventListener("pointermove", (e) => {
       const r = hit.getBoundingClientRect();
@@ -626,7 +641,7 @@ async function loadAlerts() {
   const list = [...a.alerts].sort((x, y) => order[x.severity] - order[y.severity]);
   $("#alert-list").innerHTML = list.length
     ? list.map((al) => `
-      <li>
+      <li class="severity-${esc(al.severity)}">
         <div class="alert-head">${sev(al.severity)}<span class="alert-title">${esc(al.title)}</span><span class="tag">${esc(TYPE_LABELS[al.type] || al.type)}</span></div>
         <p class="alert-msg">${esc(al.message)}</p>
       </li>`).join("")
@@ -642,6 +657,9 @@ async function loadAlerts() {
 /* ------------------------------------------------------------------ Assistant */
 
 const SUGGESTIONS = [
+  "\u0627\u0644\u0645\u0628\u064a\u0639\u0627\u062a \u0627\u0644\u0634\u0647\u0631 \u062f\u0647 \u0639\u0627\u0645\u0644\u0629 \u0625\u0632\u0627\u064a \u0645\u0642\u0627\u0631\u0646\u0629 \u0628\u0627\u0644\u0634\u0647\u0631 \u0627\u0644\u0644\u064a \u0641\u0627\u062a\u061f",
+  "\u0645\u064a\u0646 \u0623\u0643\u062a\u0631 \u0627\u0644\u0639\u0645\u0644\u0627\u0621 \u0634\u0631\u0627\u0621\u061f",
+  "\u0625\u064a\u0647 \u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a \u0627\u0644\u0644\u064a \u0645\u062d\u062a\u0627\u062c \u0623\u0637\u0644\u0628\u0647\u0627\u061f",
   "How do sales this month compare with last month?",
   "Which items bring in the most revenue?",
   "Which items sell the least?",
@@ -650,9 +668,6 @@ const SUGGESTIONS = [
   "What should I restock?",
   "Is anything unusual happening in the business?",
   "What sales do you expect in the next two weeks?",
-  "\u0627\u0644\u0645\u0628\u064a\u0639\u0627\u062a \u0627\u0644\u0634\u0647\u0631 \u062f\u0647 \u0639\u0627\u0645\u0644\u0629 \u0625\u0632\u0627\u064a \u0645\u0642\u0627\u0631\u0646\u0629 \u0628\u0627\u0644\u0634\u0647\u0631 \u0627\u0644\u0644\u064a \u0641\u0627\u062a\u061f",
-  "\u0645\u064a\u0646 \u0623\u0643\u062a\u0631 \u0627\u0644\u0639\u0645\u0644\u0627\u0621 \u0634\u0631\u0627\u0621\u061f",
-  "\u0625\u064a\u0647 \u0627\u0644\u0645\u0646\u062a\u062c\u0627\u062a \u0627\u0644\u0644\u064a \u0645\u062d\u062a\u0627\u062c \u0623\u0637\u0644\u0628\u0647\u0627\u061f",
 ];
 
 /** Direction of a whole text: RTL when it is mostly Arabic letters. Inline Arabic names in an English
@@ -717,7 +732,7 @@ function renderArtifact(container, art) {
     const el = document.createElement("div");
     el.className = "chart small";
     box.appendChild(el);
-    const color = cssVar(art.forecast ? "--s2" : "--s1");
+    const color = art.forecast ? "var(--s2)" : "var(--s1)";
     barChart(el, art.points, {
       label: (r) => r.label, height: 180,
       series: [{ key: "value", label: art.value_label, color }],
@@ -758,7 +773,7 @@ function addMessage(role, content, extra = {}) {
 
 function resetChat() {
   chat.messages = [];
-  $("#chat-log").innerHTML = `<div class="msg intro"><p>Ask anything about the business. Try one of these to start:</p></div>`;
+  $("#chat-log").innerHTML = `<div class="msg intro"><p>Ask anything about the business \u2014 <span lang="ar" dir="rtl">\u0627\u0633\u0623\u0644 \u0639\u0646 \u0627\u0644\u0645\u062d\u0644 \u0628\u0627\u0644\u0639\u0631\u0628\u064a \u0623\u0648 \u0627\u0644\u0625\u0646\u062c\u0644\u064a\u0632\u064a</span></p></div>`;
   $("#chat-suggest").hidden = false;
 }
 
@@ -795,7 +810,7 @@ const CONF = { high: "High confidence", medium: "Medium confidence", low: "Low c
 
 function renderInsights(data) {
   $("#insight-list").innerHTML = data.insights.map((i) => `
-    <li>
+    <li class="urgency-${esc(i.urgency)} kind-${esc(i.kind)}">
       <div class="insight-head">${sev(...URGENCY[i.urgency])}<span class="tag ${i.kind}">${KIND[i.kind]}</span><span class="tag">${CONF[i.confidence]}</span></div>
       <p class="insight-title">${isolate(esc(i.title))}</p>
       <p class="insight-text">${isolate(esc(i.detected))}</p>
@@ -856,9 +871,32 @@ function openDetail(title, html) {
 $("#detail-close").addEventListener("click", () => dlg.close());
 dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 
+
+/* ------------------------------------------------------------------ theme */
+
+function initThemeToggle() {
+  const btn = $("#theme-toggle");
+  if (!btn) return;
+  const sync = () => {
+    const dark = document.documentElement.dataset.theme === "dark";
+    btn.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+    btn.title = dark ? "Switch to light theme" : "Switch to dark theme";
+    btn.querySelector("span").textContent = dark ? "\u2600" : "\u263e";
+  };
+  btn.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("abou-setta-theme", next);
+    sync();
+    charts.forEach((el) => el._draw && el._draw());
+  });
+  sync();
+}
+
 /* ------------------------------------------------------------------ start */
 
 (async () => {
+  initThemeToggle();
   try {
     const h = await api("/health");
     if (!h.database_present) {
