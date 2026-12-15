@@ -18,8 +18,12 @@ pip install -r requirements.txt
 
 ## Status
 
-Phase 1 (Business Understanding & Data Audit) is done — see [reports/data_audit.md](reports/data_audit.md)
-and `notebooks/01_data_audit.ipynb`. Next up is Phase 2 (Data Cleaning).
+All Month 1 phases (0-9) are done: data audit, cleaning, ETL pipeline, star-schema warehouse, the
+FastAPI analytics service, customer and supplier analytics, forecasting and alerts. `pytest -q` runs
+107 tests. Final deliverable: [reports/month1_executive_summary.md](reports/month1_executive_summary.md).
+
+Notebooks: `notebooks/01_data_audit.ipynb` (Phase 1) and `notebooks/02_analytics_walkthrough.ipynb`
+(Phases 2-9, run after the pipeline; committed without outputs so no customer records are stored in git).
 
 The audit changed the plan in three material ways, so read it before touching Phases 2–5:
 
@@ -133,7 +137,14 @@ Build the SQLite warehouse first, then start the FastAPI server and browse `/doc
 .venv\Scripts\python.exe -m uvicorn src.api.main:app --reload
 ```
 
-Available Phase 5 endpoints: `GET /health`, `GET /kpis/summary`, `GET /sales/trend`, `GET /sales/by-branch`, `GET /sales/top-products`.
+Endpoints:
+
+- Phase 5: `GET /health`, `GET /kpis/summary`, `GET /sales/trend`, `GET /sales/by-branch`, `GET /sales/top-products`
+- Phase 6: `GET /customers/segments`, `GET /customers/top`, `GET /customers/{customer_id}`
+- Phase 7: `GET /suppliers/ranking`, `GET /suppliers/purchase-trend`, `GET /suppliers/{supplier_id}`
+- Phases 8-9: see below
+
+Run the tests with `.venv\Scripts\python.exe -m pytest -q`.
 
 ## Forecast, alerts and the final report (Phases 8–9)
 
